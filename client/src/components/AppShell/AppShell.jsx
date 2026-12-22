@@ -25,6 +25,10 @@ import {
   Library,
   FlaskConical,
   PhoneCall,
+  CheckSquare,
+  FolderKanban,
+  Users,
+  History,
 } from 'lucide-react';
 
 export default function AppShell({ children }) {
@@ -60,8 +64,12 @@ export default function AppShell({ children }) {
 
   const adminNavItems = [
     { label: 'Admin Overview', href: '/admin', icon: Shield },
+    { label: 'Review Queue', href: '/admin/review', icon: CheckSquare },
+    { label: 'Portal Content CMS', href: '/admin/portal', icon: FolderKanban },
     { label: 'Manage Documents', href: '/admin/documents', icon: FileText },
     { label: 'Collections / KBs', href: '/admin/knowledge-bases', icon: BookOpen },
+    { label: 'Users & Roles', href: '/admin/users', icon: Users },
+    { label: 'Publishing History', href: '/admin/audit-logs', icon: History },
     { label: 'RAG Analytics', href: '/admin/analytics', icon: BarChart3 },
     { label: 'System Health', href: '/admin/settings', icon: Sliders },
   ];

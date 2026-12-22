@@ -56,8 +56,16 @@ This roadmap sequences the evolution of CampusIQ from its Phase 0 recovered stat
 
 ---
 
-## Phase 4 — Admin Portal CMS Workflow, Testing & CI/CD *(Next — Awaiting Approval)*
-**Goal:** Production readiness, editorial governance, and automated quality gates.
-1. **Admin Publishing & Governance:** Add `DRAFT` / `IN_REVIEW` / `PUBLISHED` / `ARCHIVED` workflow for documents and portal notices, plus structured admin editors.
-2. **Automated Test Suite:** Add Jest + Supertest backend tests (auth, RBAC, RAG retrieval, ingestion, citation validation) and Playwright/React Testing Library frontend tests.
-3. **CI/CD:** Add `.github/workflows/ci.yml` for linting, tests, and build verification on every PR.
+## Phase 4 — Admin Content Management, Publishing & Governance *(Complete & Verified)*
+**Goal:** Production editorial governance, structured college portal CMS, user provisioning, and RAG publication control.
+1. **Admin Dashboard & Document Governance:** Upgraded `/admin` with real document/portal/user/audit metrics, inline protected document preview, archive restore (`POST /api/documents/:id/restore`), section/description fields, and review queue (`/admin/review`).
+2. **Structured Portal Content CMS (`/admin/portal`):** Built authoring, preview, `DRAFT -> IN_REVIEW -> PUBLISHED -> ARCHIVED` workflow, non-destructive `pendingRevision` editing on published content, and section-specific schemas across all 9 portal sections (`PortalEntry`).
+3. **User Provisioning & Audit Trail (`/admin/users`, `/admin/audit-logs`):** Added admin-only `faculty`/`admin` provisioning, role & active status governance, and `AuditLog` tracking across documents, portal entries, and users.
+4. **RAG Publication Sync & Automated Verification:** Integrated `PUBLISHED` `PortalEntry` retrieval via `portalSearchService.js` alongside `PUBLISHED`-only `DocumentChunk` retrieval; verified **59/59** backend tests and **31/31** Next.js pages built cleanly.
+
+---
+
+## Phase 5 — Testing Expansion, Performance Tuning & Production Hardening *(Next — Awaiting Approval)*
+**Goal:** Comprehensive E2E coverage, per-user rate limiting, and deployment optimization.
+1. **Automated E2E & CI/CD:** Add Playwright browser E2E suite and `.github/workflows/ci.yml`.
+2. **Rate Limiting & Performance:** Key `chatLimiter` by `req.user._id` for shared campus NAT IP fairness and tune non-streaming LLM timeout handling.

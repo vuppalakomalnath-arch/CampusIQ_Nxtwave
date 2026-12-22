@@ -1,10 +1,16 @@
 const mongoose = require('mongoose');
+const { PORTAL_SECTIONS } = require('./PortalEntry');
 
 const documentSchema = new mongoose.Schema(
   {
     title: {
       type: String,
       required: [true, 'Document title is required'],
+      trim: true,
+    },
+    description: {
+      type: String,
+      default: '',
       trim: true,
     },
     originalFilename: {
@@ -32,6 +38,11 @@ const documentSchema = new mongoose.Schema(
       type: String,
       default: 'General',
       trim: true,
+    },
+    section: {
+      type: String,
+      enum: ['', ...PORTAL_SECTIONS],
+      default: '',
     },
     status: {
       type: String,
@@ -95,6 +106,29 @@ const documentSchema = new mongoose.Schema(
       default: null,
     },
     publishedAt: {
+      type: Date,
+      default: null,
+    },
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    archivedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
+    restoredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    restoredAt: {
       type: Date,
       default: null,
     },

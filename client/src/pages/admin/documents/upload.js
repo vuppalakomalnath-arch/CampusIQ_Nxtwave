@@ -5,6 +5,7 @@ import ProtectedRoute from '../../../components/ProtectedRoute/ProtectedRoute';
 import AppShell from '../../../components/AppShell/AppShell';
 import api from '../../../services/api';
 import { useKnowledgeBaseStore } from '../../../store/knowledgeBaseStore';
+import { PORTAL_SECTION_LIST } from '../../../utils/portalSectionsConfig';
 import { Upload, FileText, CheckCircle2, AlertCircle, Loader2, ArrowLeft, Plus, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 
@@ -14,8 +15,10 @@ export default function DocumentUploadPage() {
 
   const [file, setFile] = useState(null);
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [knowledgeBaseId, setKnowledgeBaseId] = useState('');
   const [department, setDepartment] = useState('Computer Science');
+  const [section, setSection] = useState('');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -114,8 +117,10 @@ export default function DocumentUploadPage() {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('title', title);
+    formData.append('description', description);
     formData.append('knowledgeBaseId', knowledgeBaseId);
     formData.append('department', department);
+    if (section) formData.append('section', section);
 
     try {
       const res = await api.post('/documents/upload', formData, {
@@ -132,7 +137,7 @@ export default function DocumentUploadPage() {
   };
 
   return (
-    <ProtectedRoute allowedRoles={['admin', 'faculty']}>
+    <ProtectedRoute allowedRoles={['admin']}>
       <AppShell>
         <div className="space-y-6 max-w-3xl mx-auto">
           {/* Header */}
@@ -257,6 +262,19 @@ export default function DocumentUploadPage() {
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  Description / Administrative Notes
+                </label>
+                <textarea
+                  rows="2"
+                  placeholder="Brief description of what this document covers and who it applies to..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:border-brand-500 focus:outline-none"
+                />
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
@@ -318,6 +336,24 @@ export default function DocumentUploadPage() {
                     className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-slate-200 focus:border-brand-500 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  College Portal Section (Optional)
+                </label>
+                <select
+                  value={section}
+                  onChange={(e) => setSection(e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-slate-100 focus:border-brand-500 focus:outline-none cursor-pointer"
+                >
+                  <option value="">-- General / No Specific Portal Section --</option>
+                  {PORTAL_SECTION_LIST.map((sec) => (
+                    <option key={sec.key} value={sec.key} className="bg-slate-900 text-slate-100">
+                      {sec.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

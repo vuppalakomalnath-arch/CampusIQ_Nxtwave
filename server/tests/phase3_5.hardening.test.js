@@ -152,7 +152,7 @@ describe('Phase 3.5 Security, Privacy & RAG Reliability Hardening', () => {
       );
 
       assert.equal(updated.title, 'Updated Title');
-      assert.deepEqual(capturedUpdate.$set, { title: 'Updated Title' });
+      assert.deepEqual(capturedUpdate.$set, { title: 'Updated Title', updatedBy: '507f1f77bcf86cd799439002' });
 
       await assert.rejects(
         () =>

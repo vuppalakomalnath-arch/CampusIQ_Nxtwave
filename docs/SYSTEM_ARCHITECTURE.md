@@ -32,22 +32,23 @@ To support the full **AI-Powered College Student Information Portal**, the exist
   5. **Circulars & Exam Updates (`/portal/notices`)**: Filterable official circulars and examination notifications.
   6. **Campus Life (`/portal/hostel`, `/portal/transport`, `/portal/facilities`)**: Hostel rules, bus routes & timings, labs & library.
   7. **Contacts & Services (`/portal/contacts`)**: Verified directory of campus offices and emergency/student helplines.
-  8. **Document Viewer (`/documents/[id]`)**: Authenticated in-browser PDF/document viewer with page-level deep linking from AI citations.
+  8. **Document Access Policy (Phase 3.5 Student Privacy):** Original source files (`GET /api/documents/:id/file`, `/documents/[id]`) are restricted strictly to authorized `admin` and KB-scoped `faculty`; students view curated portal entries and clean natural-language AI answers without raw PDFs or citation cards.
 
 ### B. Secure Administrator & Management Content Dashboard (`client/src/pages/admin/*`)
-- **Role-Based Access:** Strictly `admin` (and scoped `faculty`/management for department content).
-- **Capabilities:**
-  - Upload & tag official documents (category, department, effective date, visibility).
-  - Structured editors for Circulars, Bus Routes, Hostel Rules, Facilities, and Contacts.
-  - Review & Publish lifecycle (`DRAFT` → `IN_REVIEW` → `PUBLISHED` / `ARCHIVED`) before content becomes visible to students or indexed into active RAG chunks.
+- **Role-Based Access:** Strictly `admin` for uploads, portal CMS authoring, review approvals, publishing, archival/restoration, user provisioning, analytics, and audit logs (`faculty` retains read-only metadata/file access inside `KnowledgeBase.allowedRoles`).
+- **Capabilities Implemented (Phase 4):**
+  - Upload & tag official documents in private Supabase Storage (`campusiq-documents`), inline protected staff preview, reprocessing, and archive restoration.
+  - Structured Portal CMS (`/admin/portal`) across all 9 portal sections backed by `PortalEntry` with non-destructive `pendingRevision` editing on published items.
+  - Dedicated Review Queue (`/admin/review`), Governance Audit Log (`/admin/audit-logs` backed by `AuditLog`), and User Provisioning (`/admin/users`).
   - Knowledge Gap Analytics (`/admin/analytics`) & System Health (`/admin/settings`).
 
 ### C. College Information Management System (`server/src/models/*` & `services/*`)
-- **Reusable Existing Models:** `User`, `KnowledgeBase`, `Document`, `DocumentVersion`, `DocumentChunk`, `ProcessingJob`, `Conversation`, `Message`, `Feedback`, `QueryAnalytics`.
-- **Planned Extensions:**
-  - Add publication workflow fields (`publishStatus`, `effectiveDate`, `expiresAt`, `category`) to `Document` / notices.
-  - Add structured portal models (e.g., `Notice`, `TransportRoute`, `CampusContact`, `Facility`) that can also be synced/indexed into `DocumentChunk` so both the portal UI and AI assistant share a single source of truth.
-  - Replace static `/uploads` with an authenticated `GET /api/documents/:id/file` endpoint backed by `storageService.js`.
+- **Implemented Models:** `User`, `KnowledgeBase`, `Document`, `DocumentVersion`, `DocumentChunk`, `PortalEntry`, `AuditLog`, `ProcessingJob`, `Conversation`, `Message`, `Feedback`, `QueryAnalytics`.
+- **Governance & Retrieval Integration:**
+  - `Document` lifecycle: `UPLOADED` → `PROCESSING` → `READY` → `IN_REVIEW` → `PUBLISHED` → `ARCHIVED`.
+  - `PortalEntry` lifecycle: `DRAFT` → `IN_REVIEW` → `PUBLISHED` → `ARCHIVED` (with `pendingRevision` isolation for live published items).
+  - `portalSearchService.js` integrates `PUBLISHED` `PortalEntry` records into hybrid RAG retrieval alongside `PUBLISHED` `DocumentChunk` records.
+  - `storageService.js` enforces private authenticated document streaming via `GET /api/documents/:id/file` backed by Supabase Storage or local disk.
 
 ### D. Hardened AI & RAG Pipeline (`server/src/rag/*` & `server/src/ai/*`)
 - **Ingestion:** Per-page PDF text extraction (`pageNumber` per chunk), atomic version swap (index new chunks as `STAGED`, then atomically flip to `ACTIVE` and archive old version), consistent embedding dimension enforcement.

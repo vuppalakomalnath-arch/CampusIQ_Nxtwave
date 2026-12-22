@@ -20,12 +20,14 @@ const getDocument = async (req, res, next) => {
 
 const uploadDocument = async (req, res, next) => {
   try {
-    const { title, knowledgeBaseId, department } = req.body;
+    const { title, description, knowledgeBaseId, department, section } = req.body;
     const doc = await documentService.uploadDocument({
       file: req.file,
       title,
+      description,
       knowledgeBaseId,
       department,
+      section,
       userId: req.user._id,
       user: req.user,
     });
@@ -124,6 +126,15 @@ const unpublishDocument = async (req, res, next) => {
   }
 };
 
+const restoreArchivedDocument = async (req, res, next) => {
+  try {
+    const doc = await documentService.restoreArchivedDocument(req.params.id, req.user);
+    res.status(200).json({ success: true, message: 'Document restored to reviewable state', data: doc });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const deleteDocument = async (req, res, next) => {
   try {
     const result = await documentService.deleteDocument(req.params.id, req.user);
@@ -186,5 +197,6 @@ module.exports = {
   submitForReview,
   publishDocument,
   unpublishDocument,
+  restoreArchivedDocument,
   deleteDocument,
 };

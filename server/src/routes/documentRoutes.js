@@ -63,5 +63,6 @@ router.post('/:id/restore/:versionId', documentController.restoreVersion);
 router.post('/:id/review', documentController.submitForReview);
 router.post('/:id/publish', documentController.publishDocument);
 router.post('/:id/unpublish', documentController.unpublishDocument);
+router.post('/:id/restore', documentController.restoreArchivedDocument);
 
 module.exports = router;

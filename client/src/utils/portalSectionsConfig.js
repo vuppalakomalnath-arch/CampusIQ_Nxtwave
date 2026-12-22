@@ -1,0 +1,116 @@
+export const PORTAL_SECTION_CONFIG = {
+  overview: {
+    key: 'overview',
+    label: 'College Overview',
+    defaultCategory: 'Introduction',
+    categories: ['Introduction', 'Vision & Mission', 'Accreditation', 'Campus Life', 'Announcements'],
+    fields: [
+      { key: 'collegeName', label: 'College Name', type: 'text', placeholder: 'Official institution name' },
+      { key: 'established', label: 'Established Info', type: 'text', placeholder: 'e.g. Established 1998' },
+      { key: 'vision', label: 'Vision Statement', type: 'textarea', placeholder: 'Official college vision' },
+      { key: 'mission', label: 'Mission Statement', type: 'textarea', placeholder: 'Official college mission' },
+      { key: 'address', label: 'Campus Address', type: 'text', placeholder: 'Verified physical address' },
+      { key: 'website', label: 'Official Website', type: 'text', placeholder: 'https://...' },
+    ],
+  },
+  departments: {
+    key: 'departments',
+    label: 'Departments',
+    defaultCategory: 'Engineering',
+    categories: ['Engineering', 'Sciences', 'Management', 'Humanities', 'General'],
+    fields: [
+      { key: 'courses', label: 'Courses Offered (comma-separated)', type: 'array', placeholder: 'B.Tech CSE, M.Tech AI' },
+      { key: 'labs', label: 'Laboratories (comma-separated)', type: 'array', placeholder: 'AI Lab, Networks Lab' },
+      { key: 'hod', label: 'Head of Department (if verified)', type: 'text', placeholder: 'Dr. ...' },
+      { key: 'contact', label: 'Department Contact', type: 'text', placeholder: 'Official dept email / ext' },
+    ],
+  },
+  circulars: {
+    key: 'circulars',
+    label: 'Circulars & Notices',
+    defaultCategory: 'Academic',
+    categories: ['Academic', 'Administrative', 'Events', 'Scholarships', 'General'],
+    fields: [
+      { key: 'circularDate', label: 'Circular Date', type: 'date' },
+      { key: 'effectiveDate', label: 'Effective Date', type: 'date' },
+    ],
+  },
+  examinations: {
+    key: 'examinations',
+    label: 'Examinations',
+    defaultCategory: 'Timetables',
+    categories: ['Timetables', 'Hall Tickets', 'Results', 'Rules & Instructions', 'General'],
+    fields: [
+      { key: 'examName', label: 'Examination Name', type: 'text', placeholder: 'e.g. B.Tech III Year Sem-II Regular' },
+      { key: 'academicYear', label: 'Academic Year', type: 'text', placeholder: 'e.g. 2026-2027' },
+      { key: 'semester', label: 'Semester', type: 'text', placeholder: 'e.g. Semester II' },
+      { key: 'examDate', label: 'Examination Date / Window', type: 'text', placeholder: 'e.g. May 12 - May 28' },
+    ],
+  },
+  hostel: {
+    key: 'hostel',
+    label: 'Hostel Information',
+    defaultCategory: 'Rules & Guidelines',
+    categories: ['Boys Hostel', 'Girls Hostel', 'Rules & Guidelines', 'Facilities', 'Notices'],
+    fields: [
+      { key: 'hostelType', label: 'Hostel Type', type: 'text', placeholder: 'Boys Hostel / Girls Hostel' },
+      { key: 'block', label: 'Block / Wing', type: 'text', placeholder: 'e.g. Block A' },
+      { key: 'timings', label: 'Gate & Mess Timings', type: 'text', placeholder: 'Verified timings' },
+      { key: 'facilities', label: 'Facilities', type: 'textarea', placeholder: 'Rooms, Wi-Fi, study hall...' },
+      { key: 'rules', label: 'Hostel Rules', type: 'textarea', placeholder: 'Verified rules & curfew details' },
+      { key: 'wardenContact', label: 'Hostel Office / Warden Contact', type: 'text', placeholder: 'Official email or phone' },
+    ],
+  },
+  transport: {
+    key: 'transport',
+    label: 'Transportation',
+    defaultCategory: 'Bus Route',
+    categories: ['Bus Route', 'Shuttle Schedule', 'Transport Rules', 'Notices'],
+    fields: [
+      { key: 'routeNumber', label: 'Route Number', type: 'text', placeholder: 'e.g. 12A' },
+      { key: 'startingLocation', label: 'Starting Location', type: 'text', placeholder: 'e.g. Central Station' },
+      { key: 'stops', label: 'Stops (comma-separated)', type: 'array', placeholder: 'Stop 1 (7:15 AM), Stop 2 (7:30 AM)' },
+      { key: 'timings', label: 'Timings', type: 'text', placeholder: 'Morning departure & evening return' },
+      { key: 'contact', label: 'Transport Office Contact', type: 'text', placeholder: 'Official phone or email' },
+    ],
+  },
+  library: {
+    key: 'library',
+    label: 'Library',
+    defaultCategory: 'Services',
+    categories: ['Operating Hours', 'Rules', 'Services', 'Facilities', 'Notices'],
+    fields: [
+      { key: 'hours', label: 'Operating Hours', type: 'text', placeholder: 'e.g. Mon-Sat 8:00 AM - 8:00 PM' },
+      { key: 'facilities', label: 'Facilities', type: 'textarea', placeholder: 'Reading hall, digital terminals...' },
+      { key: 'services', label: 'Services', type: 'textarea', placeholder: 'Borrowing limits, e-journals...' },
+      { key: 'rules', label: 'Library Rules', type: 'textarea', placeholder: 'ID card mandatory, silence...' },
+    ],
+  },
+  facilities: {
+    key: 'facilities',
+    label: 'Labs & Facilities',
+    defaultCategory: 'Laboratories',
+    categories: ['Laboratories', 'Computing Center', 'Sports', 'Seminar Halls', 'Medical & Wellness'],
+    fields: [
+      { key: 'labName', label: 'Laboratory / Facility Name', type: 'text', placeholder: 'Official facility name' },
+      { key: 'location', label: 'Location / Block', type: 'text', placeholder: 'e.g. Academic Block B, 2nd Floor' },
+      { key: 'timings', label: 'Access Timings', type: 'text', placeholder: 'Verified timings' },
+      { key: 'availableFacilities', label: 'Available Equipment / Facilities', type: 'textarea', placeholder: 'Details' },
+    ],
+  },
+  contacts: {
+    key: 'contacts',
+    label: 'Contacts & Services',
+    defaultCategory: 'Administration',
+    categories: ['Administration', 'Departments', 'Examination Office', 'Library', 'Hostel Office', 'Transport Office', 'Student Support'],
+    fields: [
+      { key: 'office', label: 'Office / Service Name', type: 'text', placeholder: 'e.g. Office of Examinations' },
+      { key: 'designation', label: 'Designation / Role', type: 'text', placeholder: 'e.g. Controller of Examinations' },
+      { key: 'email', label: 'Official Email', type: 'text', placeholder: 'office@college.edu' },
+      { key: 'phone', label: 'Official Phone', type: 'text', placeholder: '+91-...' },
+      { key: 'location', label: 'Office Location', type: 'text', placeholder: 'Admin Block, Room 104' },
+    ],
+  },
+};
+
+export const PORTAL_SECTION_LIST = Object.values(PORTAL_SECTION_CONFIG);

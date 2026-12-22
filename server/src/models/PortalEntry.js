@@ -45,8 +45,16 @@ const portalEntrySchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['DRAFT', 'PUBLISHED', 'ARCHIVED'],
+      enum: ['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'ARCHIVED'],
       default: 'DRAFT',
+    },
+    revision: {
+      type: Number,
+      default: 1,
+    },
+    pendingRevision: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
     allowedRoles: {
       type: [String],
@@ -80,6 +88,34 @@ const portalEntrySchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: false,
+    },
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    reviewedAt: {
+      type: Date,
+      default: null,
+    },
+    publishedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    archivedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    archivedAt: {
+      type: Date,
+      default: null,
     },
   },
   {

@@ -4,7 +4,7 @@ import ProtectedRoute from '../../../components/ProtectedRoute/ProtectedRoute';
 import AppShell from '../../../components/AppShell/AppShell';
 import api from '../../../services/api';
 import { useAuthStore } from '../../../store/authStore';
-import { FileText, Upload, Search, RefreshCw, Eye, Trash2, CheckCircle2, AlertCircle, Clock, ShieldCheck } from 'lucide-react';
+import { FileText, Upload, Search, RefreshCw, Eye, Trash2, CheckCircle2, AlertCircle, Clock, ShieldCheck, RotateCcw } from 'lucide-react';
 
 export default function AdminDocumentsPage() {
   const user = useAuthStore((s) => s.user);
@@ -110,6 +110,7 @@ export default function AdminDocumentsPage() {
                 <option value="PUBLISHED" className="bg-slate-900 text-slate-100">Published</option>
                 <option value="IN_REVIEW" className="bg-slate-900 text-slate-100">In Review</option>
                 <option value="READY" className="bg-slate-900 text-slate-100">Ready (Unpublished)</option>
+                <option value="UPLOADED" className="bg-slate-900 text-slate-100">Uploaded</option>
                 <option value="PROCESSING" className="bg-slate-900 text-slate-100">Processing</option>
                 <option value="FAILED" className="bg-slate-900 text-slate-100">Failed</option>
                 <option value="ARCHIVED" className="bg-slate-900 text-slate-100">Archived</option>
@@ -173,7 +174,12 @@ export default function AdminDocumentsPage() {
                           {doc.knowledgeBase?.name || 'General'}
                         </td>
 
-                        <td className="px-5 py-3.5 text-slate-400">{doc.department}</td>
+                        <td className="px-5 py-3.5 text-slate-400">
+                          <span>{doc.department}</span>
+                          {doc.section && (
+                            <span className="block text-[10px] text-slate-500">{doc.section}</span>
+                          )}
+                        </td>
 
                         <td className="px-5 py-3.5 font-semibold text-slate-300">v{doc.currentVersion || 1}</td>
 
@@ -201,6 +207,15 @@ export default function AdminDocumentsPage() {
 
                         <td className="px-5 py-3.5 text-right">
                           <div className="flex items-center justify-end gap-2">
+                            {isAdmin && doc.status === 'READY' && (
+                              <button
+                                onClick={() => handleLifecycleAction(doc._id, 'review')}
+                                className="rounded-lg bg-purple-500/15 px-2 py-1 text-[10px] font-semibold text-purple-300 border border-purple-500/30 hover:bg-purple-500/25"
+                                title="Submit for Review"
+                              >
+                                Review
+                              </button>
+                            )}
                             {isAdmin && (doc.status === 'READY' || doc.status === 'IN_REVIEW') && (
                               <button
                                 onClick={() => handleLifecycleAction(doc._id, 'publish')}
@@ -220,11 +235,21 @@ export default function AdminDocumentsPage() {
                                 Unpublish
                               </button>
                             )}
+                            {isAdmin && doc.status === 'ARCHIVED' && (
+                              <button
+                                onClick={() => handleLifecycleAction(doc._id, 'restore')}
+                                className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-1 text-[10px] font-semibold text-amber-300 border border-amber-500/30 hover:bg-amber-500/25"
+                                title="Restore Archived Document"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                <span>Restore</span>
+                              </button>
+                            )}
                             {isAdmin && (
                               <button
                                 onClick={() => handleReprocess(doc._id)}
                                 className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                                title="Reprocess Document"
+                                title={doc.status === 'FAILED' ? 'Retry Processing' : 'Reprocess Document'}
                               >
                                 <RefreshCw className="h-3.5 w-3.5" />
                               </button>
@@ -232,11 +257,11 @@ export default function AdminDocumentsPage() {
                             <Link
                               href={`/admin/documents/${doc._id}`}
                               className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-brand-400"
-                              title="View Document Details"
+                              title="View & Preview Document Details"
                             >
                               <Eye className="h-3.5 w-3.5" />
                             </Link>
-                            {isAdmin && (
+                            {isAdmin && doc.status !== 'ARCHIVED' && (
                               <button
                                 onClick={() => handleDelete(doc._id)}
                                 className="rounded p-1 text-slate-400 hover:bg-red-500/10 hover:text-red-400"

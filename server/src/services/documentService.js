@@ -3,9 +3,10 @@ const DocumentVersion = require('../models/DocumentVersion');
 const DocumentChunk = require('../models/DocumentChunk');
 const KnowledgeBase = require('../models/KnowledgeBase');
 const storageService = require('./storageService');
+const auditService = require('./auditService');
 const { addDocumentProcessingJob } = require('../queues/documentProcessingQueue');
 
-const EDITABLE_DOCUMENT_FIELDS = ['title', 'department', 'summary', 'faqList'];
+const EDITABLE_DOCUMENT_FIELDS = ['title', 'description', 'department', 'section', 'summary', 'faqList'];
 
 class DocumentService {
   async syncKnowledgeBaseDocumentCount(kbId) {
@@ -54,6 +55,7 @@ class DocumentService {
     }
 
     if (query.department && query.department !== 'All') filter.department = query.department;
+    if (query.section && query.section !== 'All') filter.section = query.section;
     if (query.status && query.status !== 'All') filter.status = query.status;
     if (query.search) {
       const escaped = String(query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -78,11 +80,20 @@ class DocumentService {
       error.statusCode = 404;
       throw error;
     }
+    if (typeof doc.populate === 'function') {
+      await doc.populate([
+        { path: 'updatedBy', select: 'name email' },
+        { path: 'reviewedBy', select: 'name email' },
+        { path: 'publishedBy', select: 'name email' },
+        { path: 'archivedBy', select: 'name email' },
+        { path: 'restoredBy', select: 'name email' },
+      ]);
+    }
     this.ensureAuthorizedKB(doc.knowledgeBase, user);
     return doc;
   }
 
-  async uploadDocument({ file, title, knowledgeBaseId, department, userId, user = null }) {
+  async uploadDocument({ file, title, description = '', knowledgeBaseId, department, section = '', userId, user = null }) {
     if (!file) {
       const error = new Error('No document file uploaded');
       error.statusCode = 400;
@@ -110,15 +121,18 @@ class DocumentService {
     try {
       doc = await Document.create({
         title: title || file.originalname,
+        description: description || '',
         originalFilename: file.originalname,
         storageLocation: stored.storageLocation,
         mimeType: file.mimetype,
         fileSizeBytes: stored.size || file.size,
         knowledgeBase: kb._id,
         department: department || kb.department || 'General',
+        section: section || '',
         status: 'UPLOADED',
         currentVersion: 1,
         createdBy: userId,
+        updatedBy: userId,
       });
 
       // Create DocumentVersion record
@@ -139,6 +153,17 @@ class DocumentService {
 
     // Enqueue async document ingestion pipeline
     await addDocumentProcessingJob(doc._id, 1);
+
+    await auditService.logAction({
+      entityType: 'Document',
+      entityId: doc._id,
+      entityTitle: doc.title,
+      action: 'CREATED',
+      fromStatus: null,
+      toStatus: 'UPLOADED',
+      actor: user,
+      details: { department: doc.department, section: doc.section },
+    });
 
     return doc;
   }
@@ -292,8 +317,18 @@ class DocumentService {
     doc.status = 'IN_REVIEW';
     doc.reviewedBy = user?._id || null;
     doc.reviewedAt = new Date();
+    doc.updatedBy = user?._id || null;
     await doc.save();
     await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    await auditService.logAction({
+      entityType: 'Document',
+      entityId: doc._id,
+      entityTitle: doc.title,
+      action: 'SUBMITTED_FOR_REVIEW',
+      fromStatus: 'READY',
+      toStatus: 'IN_REVIEW',
+      actor: user,
+    });
     return doc;
   }
 
@@ -319,6 +354,7 @@ class DocumentService {
       throw error;
     }
 
+    const prevStatus = doc.status;
     doc.status = 'PUBLISHED';
     if (!doc.reviewedAt) {
       doc.reviewedBy = user?._id || null;
@@ -326,8 +362,19 @@ class DocumentService {
     }
     doc.publishedBy = user?._id || null;
     doc.publishedAt = new Date();
+    doc.updatedBy = user?._id || null;
     await doc.save();
     await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    await auditService.logAction({
+      entityType: 'Document',
+      entityId: doc._id,
+      entityTitle: doc.title,
+      action: 'PUBLISHED',
+      fromStatus: prevStatus,
+      toStatus: 'PUBLISHED',
+      actor: user,
+      details: { version: doc.currentVersion },
+    });
     return doc;
   }
 
@@ -346,11 +393,82 @@ class DocumentService {
       throw error;
     }
 
+    const prevStatus = doc.status;
     doc.status = 'READY';
     doc.publishedBy = null;
     doc.publishedAt = null;
+    doc.updatedBy = user?._id || null;
     await doc.save();
     await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    await auditService.logAction({
+      entityType: 'Document',
+      entityId: doc._id,
+      entityTitle: doc.title,
+      action: 'UNPUBLISHED',
+      fromStatus: prevStatus,
+      toStatus: 'READY',
+      actor: user,
+    });
+    return doc;
+  }
+
+  async restoreArchivedDocument(id, user = null) {
+    const doc = await Document.findById(id).populate('knowledgeBase', 'status allowedRoles');
+    if (!doc) {
+      const error = new Error('Document not found');
+      error.statusCode = 404;
+      throw error;
+    }
+    this.ensureAuthorizedKB(doc.knowledgeBase, user);
+
+    if (doc.status !== 'ARCHIVED') {
+      const error = new Error('Only archived documents can be restored');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const versionChunks = await DocumentChunk.countDocuments({
+      document: doc._id,
+      versionNumber: doc.currentVersion || 1,
+      ...(doc.activeIngestionRunId ? { ingestionRunId: doc.activeIngestionRunId } : {}),
+      status: { $in: ['ACTIVE', 'ARCHIVED'] },
+    });
+
+    if (versionChunks > 0) {
+      await DocumentChunk.updateMany(
+        {
+          document: doc._id,
+          versionNumber: doc.currentVersion || 1,
+          ...(doc.activeIngestionRunId ? { ingestionRunId: doc.activeIngestionRunId } : {}),
+          status: 'ARCHIVED',
+        },
+        { $set: { status: 'ACTIVE' } }
+      );
+      doc.status = 'READY';
+      doc.chunkCount = versionChunks;
+    } else {
+      doc.status = 'UPLOADED';
+      doc.chunkCount = 0;
+    }
+
+    doc.publishedBy = null;
+    doc.publishedAt = null;
+    doc.restoredBy = user?._id || null;
+    doc.restoredAt = new Date();
+    doc.updatedBy = user?._id || null;
+    await doc.save();
+    await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+
+    await auditService.logAction({
+      entityType: 'Document',
+      entityId: doc._id,
+      entityTitle: doc.title,
+      action: 'RESTORED',
+      fromStatus: 'ARCHIVED',
+      toStatus: doc.status,
+      actor: user,
+    });
+
     return doc;
   }
 
@@ -378,7 +496,20 @@ class DocumentService {
       throw error;
     }
 
+    if (user?._id) {
+      sanitizedUpdate.updatedBy = user._id;
+    }
     const doc = await Document.findByIdAndUpdate(id, { $set: sanitizedUpdate }, { new: true, runValidators: true });
+    await auditService.logAction({
+      entityType: 'Document',
+      entityId: existing._id,
+      entityTitle: doc?.title || existing.title,
+      action: 'UPDATED',
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      actor: user,
+      details: { changedFields: Object.keys(sanitizedUpdate) },
+    });
     return doc;
   }
 
@@ -438,7 +569,13 @@ class DocumentService {
     }
     this.ensureAuthorizedKB(doc.knowledgeBase, user);
 
+    const prevStatus = doc.status;
     doc.status = 'ARCHIVED';
+    doc.publishedBy = null;
+    doc.publishedAt = null;
+    doc.archivedBy = user?._id || null;
+    doc.archivedAt = new Date();
+    doc.updatedBy = user?._id || null;
     await doc.save();
 
     // Deactivate chunks
@@ -447,6 +584,16 @@ class DocumentService {
     // Update KB count (published documents only)
     const kbId = doc.knowledgeBase?._id || doc.knowledgeBase;
     await this.syncKnowledgeBaseDocumentCount(kbId);
+
+    await auditService.logAction({
+      entityType: 'Document',
+      entityId: doc._id,
+      entityTitle: doc.title,
+      action: 'ARCHIVED',
+      fromStatus: prevStatus,
+      toStatus: 'ARCHIVED',
+      actor: user,
+    });
 
     return { message: 'Document archived successfully' };
   }

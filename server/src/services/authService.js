@@ -50,6 +50,12 @@ class AuthService {
       throw error;
     }
 
+    if (user.isActive === false) {
+      const error = new Error('Account has been deactivated. Please contact an administrator.');
+      error.statusCode = 403;
+      throw error;
+    }
+
     const isMatch = await user.matchPassword(password);
     if (!isMatch) {
       const error = new Error('Invalid email or password');

@@ -1,5 +1,6 @@
 const hybridSearchService = require('./hybridSearchService');
 const rerankerService = require('./rerankerService');
+const portalSearchService = require('../services/portalSearchService');
 const KnowledgeBase = require('../models/KnowledgeBase');
 const env = require('../config/env');
 
@@ -20,28 +21,6 @@ class RetrievalService {
     const accessibleKBs = await KnowledgeBase.find(allowedKBQuery).select('_id name department');
     const accessibleKBIds = accessibleKBs.map((kb) => kb._id);
 
-    if (accessibleKBIds.length === 0) {
-      return {
-        query,
-        chunks: [],
-        confidenceScore: 0,
-        confidenceCategory: 'Unavailable',
-        topRelevanceScore: 0,
-        retrievedCandidateCount: 0,
-        selectedChunkCount: 0,
-        searchLatencyMs: Date.now() - startTime,
-        retrievalMethod: 'none',
-        semanticSearchAvailable: false,
-        timings: {
-          embeddingLatencyMs: 0,
-          vectorSearchLatencyMs: 0,
-          keywordSearchLatencyMs: 0,
-          rerankLatencyMs: 0,
-        },
-        isSufficient: false,
-      };
-    }
-
     const allowedDocumentStatuses =
       user?.role === 'admin' ? ['READY', 'IN_REVIEW', 'PUBLISHED'] : ['PUBLISHED'];
 
@@ -52,18 +31,59 @@ class RetrievalService {
       allowedDocumentStatuses,
     };
 
-    // 2. Hybrid search (vector + keyword, or safe keyword fallback)
-    const searchResult = await hybridSearchService.search(
-      query,
-      filter,
-      options.candidateLimit || 12
-    );
+    // 2. Search both authorized DocumentChunks (when KBs exist) and PUBLISHED PortalEntry items
+    const [searchResult, portalCandidates] = await Promise.all([
+      accessibleKBIds.length > 0
+        ? hybridSearchService.search(query, filter, options.candidateLimit || 12)
+        : Promise.resolve({
+            candidates: [],
+            retrievedCandidateCount: 0,
+            retrievalMethod: 'portal_only',
+            semanticSearchAvailable: false,
+            embeddingFallbackReason: null,
+            timings: {
+              embeddingLatencyMs: 0,
+              vectorSearchLatencyMs: 0,
+              keywordSearchLatencyMs: 0,
+            },
+          }),
+      portalSearchService.searchPublishedEntries(query, user, {
+        department: options.department || 'All',
+        limit: options.portalLimit || 5,
+        forceQuery: Boolean(options._forcePortalSearch),
+      }),
+    ]);
 
-    // 3. Reranking & deduplication
+    const combinedCandidates = [...(searchResult.candidates || []), ...(portalCandidates || [])];
+
+    if (combinedCandidates.length === 0) {
+      return {
+        query,
+        chunks: [],
+        confidenceScore: 0,
+        confidenceCategory: 'Unavailable',
+        topRelevanceScore: 0,
+        retrievedCandidateCount: searchResult.retrievedCandidateCount || 0,
+        selectedChunkCount: 0,
+        searchLatencyMs: Date.now() - startTime,
+        retrievalMethod: accessibleKBIds.length === 0 ? 'none' : searchResult.retrievalMethod,
+        semanticSearchAvailable: Boolean(searchResult.semanticSearchAvailable),
+        embeddingFallbackReason: searchResult.embeddingFallbackReason || null,
+        timings: {
+          embeddingLatencyMs: searchResult.timings?.embeddingLatencyMs || 0,
+          vectorSearchLatencyMs: searchResult.timings?.vectorSearchLatencyMs || 0,
+          keywordSearchLatencyMs: searchResult.timings?.keywordSearchLatencyMs || 0,
+          rerankLatencyMs: 0,
+        },
+        isSufficient: false,
+      };
+    }
+
+    // 3. Reranking & deduplication across published documents + published portal entries
     const rerankStart = Date.now();
     const selectedChunks = rerankerService.rerank(
       query,
-      searchResult.candidates,
+      combinedCandidates,
       options.topK || env.MAX_RETRIEVED_CHUNKS
     );
     const rerankLatencyMs = Date.now() - rerankStart;
@@ -96,12 +116,15 @@ class RetrievalService {
       confidenceScore: topScore,
       confidenceCategory,
       topRelevanceScore: topScore,
-      retrievedCandidateCount: searchResult.retrievedCandidateCount,
+      retrievedCandidateCount: (searchResult.retrievedCandidateCount || 0) + (portalCandidates?.length || 0),
       selectedChunkCount: isSufficient ? finalChunks.length : 0,
       searchLatencyMs: Date.now() - startTime,
-      retrievalMethod: searchResult.retrievalMethod,
-      semanticSearchAvailable: searchResult.semanticSearchAvailable,
-      embeddingFallbackReason: searchResult.embeddingFallbackReason,
+      retrievalMethod:
+        portalCandidates?.length > 0 && (searchResult.candidates?.length || 0) === 0
+          ? 'portal_published'
+          : searchResult.retrievalMethod,
+      semanticSearchAvailable: Boolean(searchResult.semanticSearchAvailable),
+      embeddingFallbackReason: searchResult.embeddingFallbackReason || null,
       timings: {
         ...searchResult.timings,
         rerankLatencyMs,

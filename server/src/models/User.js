@@ -32,6 +32,15 @@ const userSchema = new mongoose.Schema(
       default: 'General',
       trim: true,
     },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+    createdByAdmin: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
     preferredLanguage: {
       type: String,
       default: 'en',
