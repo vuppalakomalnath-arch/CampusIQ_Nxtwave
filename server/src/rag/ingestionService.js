@@ -152,6 +152,8 @@ class IngestionService {
             {
               $set: {
                 status: 'READY',
+                publishedBy: null,
+                publishedAt: null,
                 currentVersion: versionNumber,
                 activeIngestionRunId: ingestionRunId,
                 storageLocation: targetStorageLocation,
@@ -229,6 +231,8 @@ class IngestionService {
 
     // Promote activeIngestionRunId on Document so retrieval immediately ignores prior generations
     document.status = 'READY';
+    document.publishedBy = null;
+    document.publishedAt = null;
     document.currentVersion = versionNumber;
     document.activeIngestionRunId = ingestionRunId;
     document.storageLocation = targetStorageLocation;
@@ -481,7 +485,7 @@ class IngestionService {
 
         const activeDocCount = await Document.countDocuments({
           knowledgeBase: document.knowledgeBase?._id || document.knowledgeBase,
-          status: 'READY',
+          status: 'PUBLISHED',
         });
         await KnowledgeBase.findByIdAndUpdate(document.knowledgeBase?._id || document.knowledgeBase, {
           documentCount: activeDocCount,

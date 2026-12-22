@@ -2,7 +2,33 @@ const Conversation = require('../models/Conversation');
 const Message = require('../models/Message');
 const Feedback = require('../models/Feedback');
 const ragPipeline = require('../rag/ragPipeline');
+const citationValidator = require('../rag/citationValidator');
 const languageService = require('./languageService');
+
+function sanitizeMessageForUser(msg, user) {
+  if (!msg) return msg;
+  const obj = typeof msg.toObject === 'function' ? msg.toObject() : { ...msg };
+  if (user?.role === 'student' && obj.role === 'assistant') {
+    return {
+      _id: obj._id,
+      conversation: obj.conversation,
+      role: obj.role,
+      content: citationValidator.stripInlineCitations(obj.content),
+      answerStatus: obj.answerStatus,
+      sourceReferences: [],
+      retrievalMetadata: {
+        confidenceCategory:
+          obj.answerStatus === 'GROUNDED'
+            ? obj.retrievalMetadata?.confidenceCategory || 'Grounded'
+            : 'Unavailable',
+      },
+      suggestedFollowUps: obj.suggestedFollowUps || [],
+      createdAt: obj.createdAt,
+      updatedAt: obj.updatedAt,
+    };
+  }
+  return obj;
+}
 
 class ChatService {
   async processChatMessage({
@@ -88,7 +114,7 @@ class ChatService {
     return {
       conversationId: conversation._id,
       userMessage: userMsg,
-      assistantMessage: assistantMsg,
+      assistantMessage: sanitizeMessageForUser(assistantMsg, user),
     };
   }
 

@@ -200,14 +200,16 @@ export default function ChatWindow() {
                   <div className="glass-panel rounded-2xl rounded-tl-none p-4 text-sm text-slate-100 shadow-lg">
                     {streamBuffer ? (
                       <div className="markdown-content">
-                        <p className="whitespace-pre-wrap">{streamBuffer}</p>
+                        <p className="whitespace-pre-wrap">
+                          {String(streamBuffer).replace(/\s*\[\s*Sources?\s+[^\]]+\]/gi, '')}
+                        </p>
                       </div>
                     ) : (
                       <div className="flex items-center gap-2 text-slate-400 py-1">
                         <span className="h-2 w-2 rounded-full bg-brand-400 animate-bounce"></span>
                         <span className="h-2 w-2 rounded-full bg-brand-400 animate-bounce delay-100"></span>
                         <span className="h-2 w-2 rounded-full bg-brand-400 animate-bounce delay-200"></span>
-                        <span className="text-xs text-slate-400 ml-1">Searching knowledge bases...</span>
+                        <span className="text-xs text-slate-400 ml-1">Checking verified college information...</span>
                       </div>
                     )}
                   </div>

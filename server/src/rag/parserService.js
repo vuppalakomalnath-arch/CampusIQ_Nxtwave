@@ -1,6 +1,7 @@
 const fs = require('fs');
 const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
+const storageService = require('../services/storageService');
 
 class ParserService {
   normalizeText(text = '') {
@@ -37,8 +38,15 @@ class ParserService {
     }
   }
 
+  async readSourceBuffer(filePath) {
+    if (storageService.isSupabaseLocation(filePath)) {
+      return await storageService.getFileBuffer(filePath);
+    }
+    return fs.readFileSync(filePath);
+  }
+
   async parsePDF(filePath) {
-    const dataBuffer = fs.readFileSync(filePath);
+    const dataBuffer = await this.readSourceBuffer(filePath);
     return await this.parsePDFBuffer(dataBuffer);
   }
 
@@ -122,7 +130,8 @@ class ParserService {
   }
 
   async parseDOCX(filePath) {
-    const result = await mammoth.extractRawText({ path: filePath });
+    const dataBuffer = await this.readSourceBuffer(filePath);
+    const result = await mammoth.extractRawText({ buffer: dataBuffer });
     const text = this.normalizeText(result.value || '');
     return {
       text,
@@ -135,7 +144,8 @@ class ParserService {
   }
 
   async parseText(filePath) {
-    const text = this.normalizeText(fs.readFileSync(filePath, 'utf8'));
+    const dataBuffer = await this.readSourceBuffer(filePath);
+    const text = this.normalizeText(dataBuffer.toString('utf8'));
     return {
       text,
       pages: text ? [{ pageNumber: 1, text }] : [],

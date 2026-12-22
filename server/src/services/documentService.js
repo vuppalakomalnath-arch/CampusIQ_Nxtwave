@@ -5,16 +5,61 @@ const KnowledgeBase = require('../models/KnowledgeBase');
 const storageService = require('./storageService');
 const { addDocumentProcessingJob } = require('../queues/documentProcessingQueue');
 
+const EDITABLE_DOCUMENT_FIELDS = ['title', 'department', 'summary', 'faqList'];
+
 class DocumentService {
-  async getDocuments(query = {}) {
+  async syncKnowledgeBaseDocumentCount(kbId) {
+    if (!kbId) return;
+    const count = await Document.countDocuments({ knowledgeBase: kbId, status: 'PUBLISHED' });
+    await KnowledgeBase.findByIdAndUpdate(kbId, { documentCount: count });
+  }
+
+  ensureAuthorizedKB(kb, user) {
+    if (!user || user.role === 'admin') {
+      return;
+    }
+    if (!kb || kb.status !== 'active' || !Array.isArray(kb.allowedRoles) || !kb.allowedRoles.includes(user.role)) {
+      const error = new Error('You are not authorized to access or manage documents in this knowledge base');
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+
+  async getDocuments(query = {}, user = null) {
     const filter = {};
-    if (query.knowledgeBase) filter.knowledgeBase = query.knowledgeBase;
+    if (user && user.role !== 'admin') {
+      const authorizedKBs = await KnowledgeBase.find({
+        status: 'active',
+        allowedRoles: user.role,
+      })
+        .select('_id')
+        .lean();
+      const authorizedKbIds = authorizedKBs.map((k) => k._id);
+      if (authorizedKbIds.length === 0) {
+        return [];
+      }
+      if (query.knowledgeBase) {
+        const isAllowed = authorizedKbIds.some((id) => String(id) === String(query.knowledgeBase));
+        if (!isAllowed) {
+          const error = new Error('You are not authorized to access documents in this knowledge base');
+          error.statusCode = 403;
+          throw error;
+        }
+        filter.knowledgeBase = query.knowledgeBase;
+      } else {
+        filter.knowledgeBase = { $in: authorizedKbIds };
+      }
+    } else if (query.knowledgeBase) {
+      filter.knowledgeBase = query.knowledgeBase;
+    }
+
     if (query.department && query.department !== 'All') filter.department = query.department;
     if (query.status && query.status !== 'All') filter.status = query.status;
     if (query.search) {
+      const escaped = String(query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { title: { $regex: query.search, $options: 'i' } },
-        { originalFilename: { $regex: query.search, $options: 'i' } },
+        { title: { $regex: escaped, $options: 'i' } },
+        { originalFilename: { $regex: escaped, $options: 'i' } },
       ];
     }
 
@@ -24,19 +69,20 @@ class DocumentService {
       .sort({ updatedAt: -1 });
   }
 
-  async getDocumentById(id) {
+  async getDocumentById(id, user = null) {
     const doc = await Document.findById(id)
-      .populate('knowledgeBase', 'name slug department allowedRoles')
+      .populate('knowledgeBase', 'name slug department status allowedRoles')
       .populate('createdBy', 'name email');
     if (!doc) {
       const error = new Error('Document not found');
       error.statusCode = 404;
       throw error;
     }
+    this.ensureAuthorizedKB(doc.knowledgeBase, user);
     return doc;
   }
 
-  async uploadDocument({ file, title, knowledgeBaseId, department, userId }) {
+  async uploadDocument({ file, title, knowledgeBaseId, department, userId, user = null }) {
     if (!file) {
       const error = new Error('No document file uploaded');
       error.statusCode = 400;
@@ -45,35 +91,51 @@ class DocumentService {
 
     const kb = await KnowledgeBase.findById(knowledgeBaseId);
     if (!kb) {
+      await storageService.deleteFile(file.path);
       const error = new Error('Knowledge base not found');
       error.statusCode = 404;
       throw error;
     }
 
-    const doc = await Document.create({
-      title: title || file.originalname,
-      originalFilename: file.originalname,
-      storageLocation: file.path,
-      mimeType: file.mimetype,
-      fileSizeBytes: file.size,
-      knowledgeBase: kb._id,
-      department: department || kb.department || 'General',
-      status: 'UPLOADED',
-      currentVersion: 1,
-      createdBy: userId,
-    });
+    try {
+      this.ensureAuthorizedKB(kb, user);
+    } catch (err) {
+      await storageService.deleteFile(file.path);
+      throw err;
+    }
 
-    // Create DocumentVersion record
-    await DocumentVersion.create({
-      document: doc._id,
-      versionNumber: 1,
-      storageLocation: file.path,
-      originalFilename: file.originalname,
-      mimeType: file.mimetype,
-      fileSizeBytes: file.size,
-      changeNotes: 'Initial document upload',
-      processingStatus: 'UPLOADED',
-    });
+    const stored = await storageService.saveFile(file);
+
+    let doc;
+    try {
+      doc = await Document.create({
+        title: title || file.originalname,
+        originalFilename: file.originalname,
+        storageLocation: stored.storageLocation,
+        mimeType: file.mimetype,
+        fileSizeBytes: stored.size || file.size,
+        knowledgeBase: kb._id,
+        department: department || kb.department || 'General',
+        status: 'UPLOADED',
+        currentVersion: 1,
+        createdBy: userId,
+      });
+
+      // Create DocumentVersion record
+      await DocumentVersion.create({
+        document: doc._id,
+        versionNumber: 1,
+        storageLocation: stored.storageLocation,
+        originalFilename: file.originalname,
+        mimeType: file.mimetype,
+        fileSizeBytes: stored.size || file.size,
+        changeNotes: 'Initial document upload',
+        processingStatus: 'UPLOADED',
+      });
+    } catch (dbErr) {
+      await storageService.deleteFile(stored.storageLocation);
+      throw dbErr;
+    }
 
     // Enqueue async document ingestion pipeline
     await addDocumentProcessingJob(doc._id, 1);
@@ -81,35 +143,50 @@ class DocumentService {
     return doc;
   }
 
-  async uploadNewVersion(documentId, file, changeNotes = 'Updated version') {
+  async uploadNewVersion(documentId, file, changeNotes = 'Updated version', user = null) {
     if (!file) {
       const error = new Error('No document file uploaded');
       error.statusCode = 400;
       throw error;
     }
 
-    const doc = await Document.findById(documentId);
+    const doc = await Document.findById(documentId).populate('knowledgeBase', 'status allowedRoles');
     if (!doc) {
+      await storageService.deleteFile(file.path);
       const error = new Error('Document not found');
       error.statusCode = 404;
       throw error;
     }
+
+    try {
+      this.ensureAuthorizedKB(doc.knowledgeBase, user);
+    } catch (err) {
+      await storageService.deleteFile(file.path);
+      throw err;
+    }
+
+    const stored = await storageService.saveFile(file);
 
     const latestVersion = await DocumentVersion.findOne({ document: doc._id })
       .sort({ versionNumber: -1 })
       .select('versionNumber');
     const nextVersion = Math.max(doc.currentVersion || 1, latestVersion?.versionNumber || 0) + 1;
 
-    await DocumentVersion.create({
-      document: doc._id,
-      versionNumber: nextVersion,
-      storageLocation: file.path,
-      originalFilename: file.originalname,
-      mimeType: file.mimetype,
-      fileSizeBytes: file.size,
-      changeNotes,
-      processingStatus: 'UPLOADED',
-    });
+    try {
+      await DocumentVersion.create({
+        document: doc._id,
+        versionNumber: nextVersion,
+        storageLocation: stored.storageLocation,
+        originalFilename: file.originalname,
+        mimeType: file.mimetype,
+        fileSizeBytes: stored.size || file.size,
+        changeNotes,
+        processingStatus: 'UPLOADED',
+      });
+    } catch (dbErr) {
+      await storageService.deleteFile(stored.storageLocation);
+      throw dbErr;
+    }
 
     // Enqueue processing; active version/chunks remain live until nextVersion succeeds
     await addDocumentProcessingJob(doc._id, nextVersion);
@@ -117,13 +194,14 @@ class DocumentService {
     return doc;
   }
 
-  async reprocessDocument(documentId) {
-    const doc = await Document.findById(documentId);
+  async reprocessDocument(documentId, user = null) {
+    const doc = await Document.findById(documentId).populate('knowledgeBase', 'status allowedRoles');
     if (!doc) {
       const error = new Error('Document not found');
       error.statusCode = 404;
       throw error;
     }
+    this.ensureAuthorizedKB(doc.knowledgeBase, user);
 
     // Preserve active READY state and chunks until replacement chunks are verified
     doc.processingError = null;
@@ -133,11 +211,13 @@ class DocumentService {
     return doc;
   }
 
-  async getVersions(documentId) {
+  async getVersions(documentId, user = null) {
+    await this.getDocumentById(documentId, user);
     return await DocumentVersion.find({ document: documentId }).sort({ versionNumber: -1 });
   }
 
-  async restoreVersion(documentId, versionNumber) {
+  async restoreVersion(documentId, versionNumber, user = null) {
+    await this.getDocumentById(documentId, user);
     const version = await DocumentVersion.findOne({ document: documentId, versionNumber });
     if (!version) {
       const error = new Error('Document version not found');
@@ -185,19 +265,120 @@ class DocumentService {
     doc.extractedTextMetadata = version.extractedTextMetadata;
     doc.chunkCount = version.chunkCount || targetChunkCount;
     doc.status = version.processingStatus;
+    doc.publishedBy = null;
+    doc.publishedAt = null;
     doc.processingError = null;
     await doc.save();
+    await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase);
 
     return doc;
   }
 
-  async updateDocument(id, data) {
-    const doc = await Document.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+  async submitForReview(id, user = null) {
+    const doc = await Document.findById(id).populate('knowledgeBase', 'status allowedRoles');
     if (!doc) {
       const error = new Error('Document not found');
       error.statusCode = 404;
       throw error;
     }
+    this.ensureAuthorizedKB(doc.knowledgeBase, user);
+
+    if (!['READY', 'IN_REVIEW'].includes(doc.status)) {
+      const error = new Error(`Document in status ${doc.status} cannot be submitted for review`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    doc.status = 'IN_REVIEW';
+    doc.reviewedBy = user?._id || null;
+    doc.reviewedAt = new Date();
+    await doc.save();
+    await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    return doc;
+  }
+
+  async publishDocument(id, user = null) {
+    const doc = await Document.findById(id).populate('knowledgeBase', 'status allowedRoles');
+    if (!doc) {
+      const error = new Error('Document not found');
+      error.statusCode = 404;
+      throw error;
+    }
+    this.ensureAuthorizedKB(doc.knowledgeBase, user);
+
+    if (!['READY', 'IN_REVIEW', 'PUBLISHED'].includes(doc.status)) {
+      const error = new Error(`Document in status ${doc.status} must finish processing before publishing`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const activeChunks = await DocumentChunk.countDocuments({ document: doc._id, status: 'ACTIVE' });
+    if ((doc.chunkCount || 0) <= 0 && activeChunks <= 0) {
+      const error = new Error('Document cannot be published without active indexed chunks');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    doc.status = 'PUBLISHED';
+    if (!doc.reviewedAt) {
+      doc.reviewedBy = user?._id || null;
+      doc.reviewedAt = new Date();
+    }
+    doc.publishedBy = user?._id || null;
+    doc.publishedAt = new Date();
+    await doc.save();
+    await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    return doc;
+  }
+
+  async unpublishDocument(id, user = null) {
+    const doc = await Document.findById(id).populate('knowledgeBase', 'status allowedRoles');
+    if (!doc) {
+      const error = new Error('Document not found');
+      error.statusCode = 404;
+      throw error;
+    }
+    this.ensureAuthorizedKB(doc.knowledgeBase, user);
+
+    if (!['PUBLISHED', 'IN_REVIEW'].includes(doc.status)) {
+      const error = new Error(`Document in status ${doc.status} is not currently published or in review`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    doc.status = 'READY';
+    doc.publishedBy = null;
+    doc.publishedAt = null;
+    await doc.save();
+    await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    return doc;
+  }
+
+  async updateDocument(id, data = {}, user = null) {
+    const existing = await Document.findById(id).populate('knowledgeBase', 'status allowedRoles');
+    if (!existing) {
+      const error = new Error('Document not found');
+      error.statusCode = 404;
+      throw error;
+    }
+    this.ensureAuthorizedKB(existing.knowledgeBase, user);
+
+    const sanitizedUpdate = {};
+    for (const field of EDITABLE_DOCUMENT_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(data, field) && data[field] !== undefined) {
+        sanitizedUpdate[field] = data[field];
+      }
+    }
+
+    if (Object.keys(sanitizedUpdate).length === 0) {
+      const error = new Error(
+        `No valid editable fields provided. Allowed fields: ${EDITABLE_DOCUMENT_FIELDS.join(', ')}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const doc = await Document.findByIdAndUpdate(id, { $set: sanitizedUpdate }, { new: true, runValidators: true });
     return doc;
   }
 
@@ -206,6 +387,12 @@ class DocumentService {
     if (!doc) {
       const error = new Error('Document not found');
       error.statusCode = 404;
+      throw error;
+    }
+
+    if (user?.role === 'student') {
+      const error = new Error('Original source documents are restricted to authorized administrators and faculty');
+      error.statusCode = 403;
       throw error;
     }
 
@@ -223,14 +410,14 @@ class DocumentService {
         throw error;
       }
 
-      if (user.role === 'student' && doc.status !== 'READY') {
-        const error = new Error('Document is not published for student access');
+      if (!['READY', 'IN_REVIEW', 'PUBLISHED'].includes(doc.status)) {
+        const error = new Error('Document is not available for access');
         error.statusCode = 403;
         throw error;
       }
     }
 
-    const fileStream = storageService.getFileStream(doc.storageLocation);
+    const fileStream = await storageService.getFileStream(doc.storageLocation);
     const safeFilename = (doc.originalFilename || 'document')
       .replace(/[/\\?%*:|"<>]/g, '_')
       .replace(/[\r\n]/g, '');
@@ -242,13 +429,14 @@ class DocumentService {
     };
   }
 
-  async deleteDocument(id) {
-    const doc = await Document.findById(id);
+  async deleteDocument(id, user = null) {
+    const doc = await Document.findById(id).populate('knowledgeBase', 'status allowedRoles');
     if (!doc) {
       const error = new Error('Document not found');
       error.statusCode = 404;
       throw error;
     }
+    this.ensureAuthorizedKB(doc.knowledgeBase, user);
 
     doc.status = 'ARCHIVED';
     await doc.save();
@@ -256,9 +444,9 @@ class DocumentService {
     // Deactivate chunks
     await DocumentChunk.updateMany({ document: doc._id }, { $set: { status: 'ARCHIVED' } });
 
-    // Update KB count
-    const count = await Document.countDocuments({ knowledgeBase: doc.knowledgeBase, status: 'READY' });
-    await KnowledgeBase.findByIdAndUpdate(doc.knowledgeBase, { documentCount: count });
+    // Update KB count (published documents only)
+    const kbId = doc.knowledgeBase?._id || doc.knowledgeBase;
+    await this.syncKnowledgeBaseDocumentCount(kbId);
 
     return { message: 'Document archived successfully' };
   }

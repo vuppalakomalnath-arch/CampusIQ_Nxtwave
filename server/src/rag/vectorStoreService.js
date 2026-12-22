@@ -48,12 +48,25 @@ class VectorStoreService {
     return queryFilter;
   }
 
-  isChunkAuthorizedAndCurrent(chunk) {
+  isChunkAuthorizedAndCurrent(chunk, filter = {}) {
     if (chunk.isSemanticEmbedding === false) {
       return false;
     }
     if (chunk.document && typeof chunk.document === 'object') {
-      if (['ARCHIVED', 'FAILED'].includes(chunk.document.status)) {
+      if (['UPLOADED', 'PROCESSING', 'ARCHIVED', 'FAILED'].includes(chunk.document.status)) {
+        return false;
+      }
+      if (
+        Array.isArray(filter.allowedDocumentStatuses) &&
+        chunk.document.status &&
+        !filter.allowedDocumentStatuses.includes(chunk.document.status)
+      ) {
+        return false;
+      }
+      if (
+        (filter.requirePublished || filter.userRole === 'student') &&
+        chunk.document.status !== 'PUBLISHED'
+      ) {
         return false;
       }
       if (
@@ -130,7 +143,7 @@ class VectorStoreService {
         ]);
 
         return populated
-          .filter((r) => this.isChunkAuthorizedAndCurrent(r))
+          .filter((r) => this.isChunkAuthorizedAndCurrent(r, filter))
           .slice(0, limit)
           .map((r) => ({
             ...r,
@@ -155,7 +168,7 @@ class VectorStoreService {
 
     const scoredChunks = [];
     for (const chunk of chunks) {
-      if (!this.isChunkAuthorizedAndCurrent(chunk)) {
+      if (!this.isChunkAuthorizedAndCurrent(chunk, filter)) {
         continue;
       }
 

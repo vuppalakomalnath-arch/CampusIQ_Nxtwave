@@ -13,6 +13,7 @@
     "@google/generative-ai": "^0.24.1",
     "@langchain/core": "^0.3.40",
     "@langchain/textsplitters": "^0.1.0",
+    "@supabase/supabase-js": "^2.121.0",
     "axios": "^1.8.1",
     "bcryptjs": "^3.0.2",
     "bullmq": "^5.41.6",
@@ -33,7 +34,6 @@
     "socket.io": "^4.8.1",
     "tesseract.js": "^6.0.0"
   },
-  "devDependencies": {},
   "engines": {
     "node": ">=18.0.0"
   }

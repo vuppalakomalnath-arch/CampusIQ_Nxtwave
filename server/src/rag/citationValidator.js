@@ -78,9 +78,15 @@ class CitationValidator {
     if (hasExplicitCitations) {
       citedSourceReferences = Array.from(validIndices)
         .sort((a, b) => a - b)
-        .map((idx) => sourceReferences[idx - 1]);
+        .map((idx) => ({
+          ...sourceReferences[idx - 1],
+          sourceNumber: sourceReferences[idx - 1]?.sourceNumber || idx,
+        }));
     } else if (!onlyInvalidCitations && totalSources > 0) {
-      citedSourceReferences = sourceReferences;
+      citedSourceReferences = sourceReferences.map((ref, i) => ({
+        ...ref,
+        sourceNumber: ref?.sourceNumber || i + 1,
+      }));
     }
 
     const passed = totalSources === 0 ? true : !onlyInvalidCitations;
@@ -101,8 +107,19 @@ class CitationValidator {
    * Buffers incomplete [...] citation markers during SSE streaming so invalid/fabricated
    * [Source N] tags are never emitted as trusted citations, while preserving ordinary text streaming.
    */
-  createStreamFilter(sourceReferences = [], emitFn) {
+  stripInlineCitations(text) {
+    if (!text || typeof text !== 'string') return '';
+    return text
+      .replace(/\s*\[\s*Sources?\s+[^\]]+\]/gi, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/ ([.,;:!?])/g, '$1')
+      .trim();
+  }
+
+  createStreamFilter(sourceReferences = [], emitFn, options = {}) {
+    const stripCitationsForClient = Boolean(options.stripCitationsForClient);
     let pendingBracket = '';
+    let pendingSpaceBeforeBracket = '';
     const MAX_BRACKET_BUFFER = 80;
     const suppressedCitations = [];
 
@@ -113,6 +130,9 @@ class CitationValidator {
       const res = this.validateCitations(segment, sourceReferences);
       if (res.invalidCitations.length > 0) {
         suppressedCitations.push(...res.invalidCitations);
+      }
+      if (stripCitationsForClient) {
+        return '';
       }
       return res.sanitizedContent;
     };
@@ -133,15 +153,24 @@ class CitationValidator {
           break;
         }
 
-        // Flush ordinary text before '[' immediately
+        // Flush ordinary text before '['; hold horizontal space right before '[' in case a citation gets stripped
         out += text.slice(i, openIdx);
+        if (stripCitationsForClient) {
+          const spMatch = out.match(/[ \t]+$/);
+          if (spMatch) {
+            pendingSpaceBeforeBracket += spMatch[0];
+            out = out.slice(0, -spMatch[0].length);
+          }
+        }
+
         const closeIdx = text.indexOf(']', openIdx);
 
         if (closeIdx === -1) {
           const remainder = text.slice(openIdx);
           // Flush immediately if clearly not a citation marker (newline or oversized)
           if (remainder.includes('\n') || remainder.length > MAX_BRACKET_BUFFER) {
-            out += remainder;
+            out += pendingSpaceBeforeBracket + remainder;
+            pendingSpaceBeforeBracket = '';
           } else {
             pendingBracket = remainder;
           }
@@ -149,7 +178,14 @@ class CitationValidator {
         }
 
         const bracketSegment = text.slice(openIdx, closeIdx + 1);
-        out += validateBracketSegment(bracketSegment);
+        const isCitationBracket = /^\[\s*Sources?\b/i.test(bracketSegment);
+        const validated = validateBracketSegment(bracketSegment);
+        if (stripCitationsForClient && isCitationBracket) {
+          pendingSpaceBeforeBracket = '';
+        } else {
+          out += pendingSpaceBeforeBracket + validated;
+          pendingSpaceBeforeBracket = '';
+        }
         i = closeIdx + 1;
       }
 
@@ -159,15 +195,24 @@ class CitationValidator {
     };
 
     const flush = () => {
-      if (!pendingBracket) return;
+      if (!pendingBracket) {
+        if (pendingSpaceBeforeBracket && emitFn) {
+          emitFn(pendingSpaceBeforeBracket);
+          pendingSpaceBeforeBracket = '';
+        }
+        return;
+      }
       const tail = pendingBracket;
       pendingBracket = '';
       if (/^\[\s*Sources?\b/i.test(tail)) {
         // Incomplete/unclosed citation marker at EOF is suppressed rather than emitted malformed
         suppressedCitations.push({ raw: tail, reason: 'unclosed_citation_marker' });
+        pendingSpaceBeforeBracket = '';
         return;
       }
-      if (emitFn) emitFn(tail);
+      const lead = pendingSpaceBeforeBracket;
+      pendingSpaceBeforeBracket = '';
+      if (emitFn) emitFn(lead + tail);
     };
 
     return {

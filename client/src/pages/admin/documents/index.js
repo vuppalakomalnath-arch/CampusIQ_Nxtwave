@@ -3,9 +3,12 @@ import Link from 'next/link';
 import ProtectedRoute from '../../../components/ProtectedRoute/ProtectedRoute';
 import AppShell from '../../../components/AppShell/AppShell';
 import api from '../../../services/api';
-import { FileText, Upload, Search, RefreshCw, Eye, Trash2, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { useAuthStore } from '../../../store/authStore';
+import { FileText, Upload, Search, RefreshCw, Eye, Trash2, CheckCircle2, AlertCircle, Clock, ShieldCheck } from 'lucide-react';
 
 export default function AdminDocumentsPage() {
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin';
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -50,6 +53,15 @@ export default function AdminDocumentsPage() {
     }
   };
 
+  const handleLifecycleAction = async (id, action) => {
+    try {
+      await api.post(`/documents/${id}/${action}`);
+      fetchDocuments();
+    } catch (err) {
+      console.error(`Action ${action} failed:`, err);
+    }
+  };
+
   return (
     <ProtectedRoute allowedRoles={['admin', 'faculty']}>
       <AppShell>
@@ -63,13 +75,15 @@ export default function AdminDocumentsPage() {
               </p>
             </div>
 
-            <Link
-              href="/admin/documents/upload"
-              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-cyan-500 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-brand-500/20 hover:from-brand-500 hover:to-cyan-400 transition"
-            >
-              <Upload className="h-4 w-4" />
-              <span>Upload Document</span>
-            </Link>
+            {isAdmin && (
+              <Link
+                href="/admin/documents/upload"
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-cyan-500 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-brand-500/20 hover:from-brand-500 hover:to-cyan-400 transition"
+              >
+                <Upload className="h-4 w-4" />
+                <span>Upload Document</span>
+              </Link>
+            )}
           </div>
 
           {/* Filter Bar */}
@@ -93,7 +107,9 @@ export default function AdminDocumentsPage() {
                 className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:outline-none cursor-pointer"
               >
                 <option value="All" className="bg-slate-900 text-slate-100">All Statuses</option>
-                <option value="READY" className="bg-slate-900 text-slate-100">Ready</option>
+                <option value="PUBLISHED" className="bg-slate-900 text-slate-100">Published</option>
+                <option value="IN_REVIEW" className="bg-slate-900 text-slate-100">In Review</option>
+                <option value="READY" className="bg-slate-900 text-slate-100">Ready (Unpublished)</option>
                 <option value="PROCESSING" className="bg-slate-900 text-slate-100">Processing</option>
                 <option value="FAILED" className="bg-slate-900 text-slate-100">Failed</option>
                 <option value="ARCHIVED" className="bg-slate-900 text-slate-100">Archived</option>
@@ -166,8 +182,12 @@ export default function AdminDocumentsPage() {
                         <td className="px-5 py-3.5">
                           <span
                             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              doc.status === 'READY'
-                                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                              doc.status === 'PUBLISHED'
+                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                : doc.status === 'IN_REVIEW'
+                                ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
+                                : doc.status === 'READY'
+                                ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/20'
                                 : doc.status === 'PROCESSING'
                                 ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse'
                                 : doc.status === 'FAILED'
@@ -181,13 +201,34 @@ export default function AdminDocumentsPage() {
 
                         <td className="px-5 py-3.5 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            <button
-                              onClick={() => handleReprocess(doc._id)}
-                              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                              title="Reprocess Document"
-                            >
-                              <RefreshCw className="h-3.5 w-3.5" />
-                            </button>
+                            {isAdmin && (doc.status === 'READY' || doc.status === 'IN_REVIEW') && (
+                              <button
+                                onClick={() => handleLifecycleAction(doc._id, 'publish')}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
+                                title="Publish for Student AI Retrieval"
+                              >
+                                <ShieldCheck className="h-3 w-3" />
+                                <span>Publish</span>
+                              </button>
+                            )}
+                            {isAdmin && doc.status === 'PUBLISHED' && (
+                              <button
+                                onClick={() => handleLifecycleAction(doc._id, 'unpublish')}
+                                className="rounded-lg bg-slate-800 px-2 py-1 text-[10px] font-semibold text-slate-300 hover:bg-slate-700"
+                                title="Unpublish Document"
+                              >
+                                Unpublish
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                onClick={() => handleReprocess(doc._id)}
+                                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                                title="Reprocess Document"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             <Link
                               href={`/admin/documents/${doc._id}`}
                               className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-brand-400"
@@ -195,13 +236,15 @@ export default function AdminDocumentsPage() {
                             >
                               <Eye className="h-3.5 w-3.5" />
                             </Link>
-                            <button
-                              onClick={() => handleDelete(doc._id)}
-                              className="rounded p-1 text-slate-400 hover:bg-red-500/10 hover:text-red-400"
-                              title="Archive Document"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                onClick={() => handleDelete(doc._id)}
+                                className="rounded p-1 text-slate-400 hover:bg-red-500/10 hover:text-red-400"
+                                title="Archive Document"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

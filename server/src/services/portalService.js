@@ -1,4 +1,5 @@
 const PortalEntry = require('../models/PortalEntry');
+const { PORTAL_SECTIONS } = PortalEntry;
 const Document = require('../models/Document');
 const KnowledgeBase = require('../models/KnowledgeBase');
 
@@ -102,13 +103,15 @@ class PortalService {
       PortalEntry.countDocuments(filter),
     ]);
 
-    // Filter out any linked unpublished/archived/unauthorized document references safely
+    // Never expose internal or original document links to students on portal entries
+    const includeStaffRefs = user.role !== 'student';
     const sanitizedItems = items.map((item) => {
       const linkedDoc = item.document;
       const linkedKb = item.knowledgeBase;
       const docAccessible =
+        includeStaffRefs &&
         linkedDoc &&
-        linkedDoc.status === 'READY' &&
+        linkedDoc.status === 'PUBLISHED' &&
         (!linkedKb || (linkedKb.status === 'active' && (user.role === 'admin' || linkedKb.allowedRoles?.includes(user.role))));
 
       return {
@@ -122,14 +125,15 @@ class PortalService {
               currentVersion: linkedDoc.currentVersion,
             }
           : null,
-        knowledgeBase: linkedKb
-          ? {
-              _id: linkedKb._id,
-              name: linkedKb.name,
-              slug: linkedKb.slug,
-              department: linkedKb.department,
-            }
-          : null,
+        knowledgeBase:
+          includeStaffRefs && linkedKb
+            ? {
+                _id: linkedKb._id,
+                name: linkedKb.name,
+                slug: linkedKb.slug,
+                department: linkedKb.department,
+              }
+            : null,
       };
     });
 
@@ -145,6 +149,12 @@ class PortalService {
   }
 
   async getAuthorizedDocuments(user, { section, department, search, page = 1, limit = 20 } = {}) {
+    if (user.role === 'student') {
+      const err = new Error('Original source documents are restricted to authorized administrators and faculty');
+      err.statusCode = 403;
+      throw err;
+    }
+
     const accessibleKBs = await this.getAuthorizedKnowledgeBases(user);
     const kbIds = accessibleKBs.map((kb) => kb._id);
 
@@ -155,8 +165,9 @@ class PortalService {
       };
     }
 
+    const allowedStatuses = user.role === 'admin' ? ['READY', 'IN_REVIEW', 'PUBLISHED'] : ['PUBLISHED'];
     const andConditions = [
-      { status: 'READY' },
+      { status: { $in: allowedStatuses } },
       { knowledgeBase: { $in: kbIds } },
     ];
 
@@ -206,6 +217,12 @@ class PortalService {
   }
 
   async getAuthorizedDocumentDetail(documentId, user) {
+    if (user.role === 'student') {
+      const err = new Error('Original source documents are restricted to authorized administrators and faculty');
+      err.statusCode = 403;
+      throw err;
+    }
+
     const doc = await Document.findById(documentId)
       .select('title originalFilename mimeType fileSizeBytes department status currentVersion summary faqList extractedTextMetadata knowledgeBase createdAt updatedAt')
       .populate('knowledgeBase', 'name slug department status allowedRoles')
@@ -229,8 +246,8 @@ class PortalService {
         err.statusCode = 403;
         throw err;
       }
-      if (doc.status !== 'READY') {
-        const err = new Error('Document is not published for student access');
+      if (!['READY', 'IN_REVIEW', 'PUBLISHED'].includes(doc.status)) {
+        const err = new Error('Document is not published for access');
         err.statusCode = 403;
         throw err;
       }
@@ -240,6 +257,24 @@ class PortalService {
   }
 
   async getSectionData(user, section, query = {}) {
+    if (user.role === 'student') {
+      const entriesResult = await this.getPublishedEntries(user, {
+        section,
+        category: query.category,
+        search: query.search,
+        page: query.page,
+        limit: query.limit,
+      });
+
+      return {
+        section,
+        entries: entriesResult.items,
+        pagination: entriesResult.pagination,
+        documents: [],
+        knowledgeBases: [],
+      };
+    }
+
     const [entriesResult, documentsResult, knowledgeBases] = await Promise.all([
       this.getPublishedEntries(user, {
         section,
@@ -268,6 +303,37 @@ class PortalService {
   }
 
   async getDashboardSummary(user) {
+    if (user.role === 'student') {
+      const [knowledgeBases, recentCirculars, recentAnnouncements, examNotifications] = await Promise.all([
+        this.getAuthorizedKnowledgeBases(user),
+        this.getPublishedEntries(user, { section: 'circulars', limit: 5 }),
+        this.getPublishedEntries(user, { section: 'overview', limit: 3 }),
+        this.getPublishedEntries(user, { section: 'examinations', limit: 4 }),
+      ]);
+
+      const departments = Array.from(
+        new Set(
+          knowledgeBases
+            .map((kb) => kb.department)
+            .filter((d) => d && d !== 'All')
+        )
+      );
+
+      return {
+        stats: {
+          portalSectionCount: PORTAL_SECTIONS.length,
+          departmentCount: departments.length,
+          activeCircularCount: recentCirculars.pagination.total,
+          examNotificationCount: examNotifications.pagination.total,
+        },
+        knowledgeBases: [],
+        recentDocuments: [],
+        recentCirculars: recentCirculars.items,
+        recentAnnouncements: recentAnnouncements.items,
+        examNotifications: examNotifications.items,
+      };
+    }
+
     const [
       knowledgeBases,
       recentDocuments,

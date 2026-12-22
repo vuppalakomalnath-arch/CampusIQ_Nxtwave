@@ -1,15 +1,42 @@
 const Conversation = require('../models/Conversation');
 const Message = require('../models/Message');
 const Feedback = require('../models/Feedback');
+const citationValidator = require('../rag/citationValidator');
 
 class ConversationService {
+  sanitizeMessageForRole(m, role) {
+    const obj = typeof m.toObject === 'function' ? m.toObject() : { ...m };
+    if (role === 'student' && obj.role === 'assistant') {
+      return {
+        _id: obj._id,
+        conversation: obj.conversation,
+        role: obj.role,
+        content: citationValidator.stripInlineCitations(obj.content),
+        answerStatus: obj.answerStatus,
+        sourceReferences: [],
+        retrievalMetadata: {
+          confidenceCategory:
+            obj.answerStatus === 'GROUNDED'
+              ? obj.retrievalMetadata?.confidenceCategory || 'Grounded'
+              : 'Unavailable',
+        },
+        suggestedFollowUps: obj.suggestedFollowUps || [],
+        createdAt: obj.createdAt,
+        updatedAt: obj.updatedAt,
+      };
+    }
+    return obj;
+  }
+
   async listUserConversations(userId) {
     return await Conversation.find({ user: userId })
       .populate('selectedKnowledgeBases', 'name slug department')
       .sort({ updatedAt: -1 });
   }
 
-  async getConversation(id, userId) {
+  async getConversation(id, userOrId) {
+    const userId = userOrId?._id || userOrId;
+    const role = userOrId?.role || null;
     const conversation = await Conversation.findOne({ _id: id, user: userId }).populate(
       'selectedKnowledgeBases',
       'name slug department'
@@ -21,7 +48,8 @@ class ConversationService {
       throw error;
     }
 
-    const messages = await Message.find({ conversation: id }).sort({ createdAt: 1 });
+    const rawMessages = await Message.find({ conversation: id }).sort({ createdAt: 1 });
+    const messages = role === 'student' ? rawMessages.map((m) => this.sanitizeMessageForRole(m, role)) : rawMessages;
 
     return {
       conversation,
@@ -53,8 +81,10 @@ class ConversationService {
     return { message: 'Conversation deleted successfully' };
   }
 
-  async exportConversation(id, userId, format = 'markdown') {
-    const { conversation, messages } = await this.getConversation(id, userId);
+  async exportConversation(id, userOrId, format = 'markdown') {
+    const role = userOrId?.role || null;
+    const isStudent = role === 'student';
+    const { conversation, messages } = await this.getConversation(id, userOrId);
 
     if (format === 'json') {
       return {
@@ -62,8 +92,8 @@ class ConversationService {
         createdAt: conversation.createdAt,
         messages: messages.map((m) => ({
           role: m.role,
-          content: m.content,
-          sources: m.sourceReferences,
+          content: isStudent && m.role === 'assistant' ? citationValidator.stripInlineCitations(m.content) : m.content,
+          ...(isStudent ? {} : { sources: m.sourceReferences }),
           timestamp: m.createdAt,
         })),
       };
@@ -76,10 +106,11 @@ class ConversationService {
 
     messages.forEach((m) => {
       const roleName = m.role === 'user' ? '🧑 Student' : '🤖 CampusIQ Assistant';
+      const content = isStudent && m.role === 'assistant' ? citationValidator.stripInlineCitations(m.content) : m.content;
       md += `### ${roleName} (${new Date(m.createdAt).toLocaleTimeString()})\n\n`;
-      md += `${m.content}\n\n`;
+      md += `${content}\n\n`;
 
-      if (m.sourceReferences && m.sourceReferences.length > 0) {
+      if (!isStudent && m.sourceReferences && m.sourceReferences.length > 0) {
         md += `**Cited Sources:**\n`;
         m.sourceReferences.forEach((s) => {
           md += `- **${s.documentTitle}** (${s.department}, Page ${s.pageNumber}) — Relevance: ${Math.round((s.relevanceScore || 0) * 100)}%\n`;

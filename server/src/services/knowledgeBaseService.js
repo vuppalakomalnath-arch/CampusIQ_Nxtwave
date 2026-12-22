@@ -2,13 +2,30 @@ const KnowledgeBase = require('../models/KnowledgeBase');
 const Document = require('../models/Document');
 
 class KnowledgeBaseService {
+  sanitizeForStudent(kb) {
+    if (!kb) return kb;
+    return {
+      _id: kb._id,
+      name: kb.name,
+      slug: kb.slug,
+      department: kb.department,
+      type: kb.type,
+      description: kb.description,
+      suggestedQuestions: kb.suggestedQuestions || [],
+    };
+  }
+
   async getAccessibleKnowledgeBases(user) {
     const query = { status: { $in: ['active', 'inactive'] } };
     if (user.role !== 'admin') {
       query.status = 'active';
       query.allowedRoles = user.role;
     }
-    return await KnowledgeBase.find(query).sort({ type: 1, name: 1 });
+    const list = await KnowledgeBase.find(query).sort({ type: 1, name: 1 });
+    if (user?.role === 'student') {
+      return list.map((kb) => this.sanitizeForStudent(kb));
+    }
+    return list;
   }
 
   async getKnowledgeBaseById(id, user) {
@@ -23,6 +40,10 @@ class KnowledgeBaseService {
       const error = new Error('You do not have permission to access this knowledge base');
       error.statusCode = 403;
       throw error;
+    }
+
+    if (user?.role === 'student') {
+      return this.sanitizeForStudent(kb);
     }
 
     return kb;

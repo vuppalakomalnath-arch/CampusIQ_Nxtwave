@@ -2,7 +2,7 @@ const express = require('express');
 const { param, query } = require('express-validator');
 const router = express.Router();
 const portalController = require('../controllers/portalController');
-const { protect } = require('../middlewares/authMiddleware');
+const { protect, authorize } = require('../middlewares/authMiddleware');
 const { PORTAL_SECTIONS } = require('../models/PortalEntry');
 
 router.use(protect);
@@ -28,8 +28,8 @@ const docIdValidation = [
 ];
 
 router.get('/dashboard', portalController.getDashboardSummary);
-router.get('/documents', listDocsValidation, portalController.listPortalDocuments);
-router.get('/documents/:id', docIdValidation, portalController.getPortalDocument);
+router.get('/documents', authorize('admin', 'faculty'), listDocsValidation, portalController.listPortalDocuments);
+router.get('/documents/:id', authorize('admin', 'faculty'), docIdValidation, portalController.getPortalDocument);
 router.get('/sections/:section', sectionValidation, portalController.getSection);
 
 module.exports = router;

@@ -75,6 +75,14 @@ export default function Dashboard() {
   const examNotifications = portalData?.examNotifications || [];
   const recentAnnouncements = portalData?.recentAnnouncements || [];
   const recentDocuments = portalData?.recentDocuments || [];
+  const isStaff = user?.role === 'admin' || user?.role === 'faculty';
+
+  const quickStudentQuestions = [
+    'What are the admission eligibility criteria and required documents?',
+    'What is the minimum attendance required for semester examinations?',
+    'What are the campus hostel rules and curfew timings?',
+    'What bus routes and college transport timings are available?',
+  ];
 
   return (
     <ProtectedRoute>
@@ -93,7 +101,7 @@ export default function Dashboard() {
                 </h1>
                 <p className="mt-2 text-xs md:text-sm text-slate-300 max-w-xl leading-relaxed">
                   Browse verified college circulars, examination notices, department guides, hostel & transport details,
-                  or ask the AI assistant for citation-backed answers.
+                  or ask the AI assistant for accurate college information.
                 </p>
               </div>
 
@@ -126,16 +134,33 @@ export default function Dashboard() {
 
           {/* College Information Overview Metrics */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="glass-panel rounded-2xl p-5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Published Documents</span>
-              <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.publishedDocumentCount || 0}</p>
-              <span className="text-[11px] text-emerald-400">Indexed & student-accessible</span>
-            </div>
-            <div className="glass-panel rounded-2xl p-5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Knowledge Bases</span>
-              <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.knowledgeBaseCount || 0}</p>
-              <span className="text-[11px] text-brand-400">Active collections</span>
-            </div>
+            {isStaff ? (
+              <>
+                <div className="glass-panel rounded-2xl p-5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Published Documents</span>
+                  <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.publishedDocumentCount || 0}</p>
+                  <span className="text-[11px] text-emerald-400">Indexed & approved</span>
+                </div>
+                <div className="glass-panel rounded-2xl p-5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Knowledge Bases</span>
+                  <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.knowledgeBaseCount || 0}</p>
+                  <span className="text-[11px] text-brand-400">Active collections</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="glass-panel rounded-2xl p-5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Campus Sections</span>
+                  <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.portalSectionCount || 9}</p>
+                  <span className="text-[11px] text-emerald-400">Student information hubs</span>
+                </div>
+                <div className="glass-panel rounded-2xl p-5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Exam Notifications</span>
+                  <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.examNotificationCount || 0}</p>
+                  <span className="text-[11px] text-brand-400">Published updates</span>
+                </div>
+              </>
+            )}
             <div className="glass-panel rounded-2xl p-5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Departments</span>
               <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.departmentCount || 0}</p>
@@ -271,43 +296,69 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Recently Accessed Documents & Conversations */}
+          {/* AI Topics / Staff Documents & Recent Conversations */}
           <div className="grid gap-6 lg:grid-cols-2">
-            <div className="glass-panel rounded-2xl p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-brand-400" />
-                  <span>Published Official Documents</span>
-                </h3>
-                <Link href="/portal/circulars" className="text-xs text-brand-400 hover:underline">
-                  Browse All
-                </Link>
-              </div>
-              {recentDocuments.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
-                  No published documents available yet.
+            {isStaff ? (
+              <div className="glass-panel rounded-2xl p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-brand-400" />
+                    <span>Published Official Documents</span>
+                  </h3>
+                  <Link href="/admin/documents" className="text-xs text-brand-400 hover:underline">
+                    Manage All
+                  </Link>
                 </div>
-              ) : (
+                {recentDocuments.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
+                    No published documents available yet.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {recentDocuments.map((doc) => (
+                      <Link
+                        key={doc._id}
+                        href={`/documents/${doc._id}`}
+                        className="flex items-center justify-between rounded-xl bg-slate-900/60 p-3 text-xs transition hover:bg-slate-800 border border-slate-800/80"
+                      >
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <FileText className="h-3.5 w-3.5 text-brand-400 shrink-0" />
+                          <span className="truncate font-medium text-slate-200">{doc.title}</span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[10px] text-brand-400 shrink-0 ml-2">
+                          <span>{doc.department}</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="glass-panel rounded-2xl p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-brand-400" />
+                    <span>Quick AI Campus Questions</span>
+                  </h3>
+                  <Link href="/chat" className="text-xs text-brand-400 hover:underline">
+                    Ask Anything
+                  </Link>
+                </div>
                 <div className="space-y-2">
-                  {recentDocuments.map((doc) => (
+                  {quickStudentQuestions.map((q) => (
                     <Link
-                      key={doc._id}
-                      href={`/documents/${doc._id}`}
-                      className="flex items-center justify-between rounded-xl bg-slate-900/60 p-3 text-xs transition hover:bg-slate-800 border border-slate-800/80"
+                      key={q}
+                      href={`/chat?q=${encodeURIComponent(q)}`}
+                      className="flex items-center justify-between rounded-xl bg-slate-900/60 p-3 text-xs transition hover:bg-slate-800 border border-slate-800/80 group"
                     >
-                      <div className="min-w-0 flex items-center gap-2.5">
-                        <FileText className="h-3.5 w-3.5 text-brand-400 shrink-0" />
-                        <span className="truncate font-medium text-slate-200">{doc.title}</span>
-                      </div>
-                      <span className="inline-flex items-center gap-1 text-[10px] text-brand-400 shrink-0 ml-2">
-                        <span>{doc.department}</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </span>
+                      <span className="truncate font-medium text-slate-200 group-hover:text-brand-300">{q}</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-slate-500 group-hover:text-brand-400 shrink-0 ml-2" />
                     </Link>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             <div className="glass-panel rounded-2xl p-6">
               <div className="flex items-center justify-between mb-4">

@@ -17,6 +17,7 @@ class RAGPipeline {
 
   async executePipeline({ query, user, conversationHistory = [], options = {}, onChunk = null }) {
     const totalStartTime = Date.now();
+    const isStudent = user?.role === 'student';
 
     // 1. Retrieve relevant context with role-based knowledge-base scoping
     const retrievalResult = await retrievalService.retrieveContext(query, user, options);
@@ -35,6 +36,7 @@ class RAGPipeline {
       userPrompt,
       sourceReferences,
       isSufficient: retrievalResult.isSufficient,
+      stripCitationsForClient: isStudent,
       onChunk,
       options,
     });
@@ -62,14 +64,29 @@ class RAGPipeline {
       } else {
         finalContent = citationValidation.sanitizedContent;
         finalSources = citationValidation.citedSourceReferences;
+
+        // Downgrade confidence/status when the grounded model explicitly states information is missing
+        const isExplicitRefusal =
+          /\b(?:available college documents do not provide enough information|do not contain (?:any )?information about|couldn't find reliable information|not specified in the available college documents)\b/i.test(
+            finalContent
+          );
+        if (isExplicitRefusal) {
+          finalAnswerStatus = 'UNAVAILABLE';
+        }
       }
     }
 
-    // 5. Build follow-up suggestions
+    const effectiveConfidenceCategory =
+      finalAnswerStatus === 'GROUNDED' ? retrievalResult.confidenceCategory : 'Unavailable';
+    const effectiveConfidenceScore =
+      finalAnswerStatus === 'GROUNDED' ? retrievalResult.confidenceScore : 0;
+
+    // 5. Build follow-up suggestions (never expose internal document titles to students)
     const suggestedFollowUps = this.buildSuggestedQuestions(
       query,
       retrievalResult.chunks,
-      finalAnswerStatus === 'GROUNDED'
+      finalAnswerStatus === 'GROUNDED',
+      isStudent
     );
 
     const safeProviderError = this.sanitizeProviderError(generationResult.providerError);
@@ -96,22 +113,27 @@ class RAGPipeline {
         (citationValidation.pageMismatches?.length || 0),
       providerError: safeProviderError,
       topRelevanceScore: retrievalResult.topRelevanceScore,
-      confidenceCategory: retrievalResult.confidenceCategory,
+      confidenceCategory: effectiveConfidenceCategory,
       answerStatus: finalAnswerStatus,
     });
 
+    const studentSafeAnswer = isStudent
+      ? citationValidator.stripInlineCitations(finalContent)
+      : finalContent;
+    const studentSafeSources = isStudent ? [] : finalSources;
+
     return {
-      answer: finalContent,
+      answer: studentSafeAnswer,
       answerStatus: finalAnswerStatus,
-      sourceReferences: finalSources,
+      sourceReferences: studentSafeSources,
       retrievalMetadata: {
         retrievalMethod: retrievalResult.retrievalMethod || 'hybrid_rrf',
         semanticSearchAvailable: Boolean(retrievalResult.semanticSearchAvailable),
         retrievedCandidateCount: retrievalResult.retrievedCandidateCount,
         selectedChunkCount: retrievalResult.selectedChunkCount,
         topRelevanceScore: retrievalResult.topRelevanceScore,
-        confidenceScore: retrievalResult.confidenceScore,
-        confidenceCategory: retrievalResult.confidenceCategory,
+        confidenceScore: effectiveConfidenceScore,
+        confidenceCategory: effectiveConfidenceCategory,
         searchLatencyMs: retrievalResult.searchLatencyMs,
         embeddingLatencyMs: retrievalResult.timings?.embeddingLatencyMs || 0,
         vectorSearchLatencyMs: retrievalResult.timings?.vectorSearchLatencyMs || 0,
@@ -136,24 +158,33 @@ class RAGPipeline {
     };
   }
 
-  buildSuggestedQuestions(query, chunks, isSufficient) {
+  buildSuggestedQuestions(query, chunks, isSufficient, isStudent = false) {
     if (!isSufficient || !chunks || chunks.length === 0) {
       return [
-        'What documents are currently in the knowledge base?',
+        'What are the important academic dates and notices?',
         'How do I contact the college academic office?',
-        'Where can I find the latest examination schedule?',
+        'Where can I find hostel and transport details?',
       ];
     }
 
     const suggestions = [];
     chunks.slice(0, 3).forEach((chunk) => {
-      if (chunk.heading && chunk.heading.length > 5) {
+      if (chunk.heading && chunk.heading.length > 5 && !/\.(pdf|docx|txt|md)$/i.test(chunk.heading)) {
         suggestions.push(`Tell me more about ${chunk.heading}`);
       }
-      if (chunk.metadata?.documentTitle) {
+      if (!isStudent && chunk.metadata?.documentTitle) {
         suggestions.push(`What else is covered in ${chunk.metadata.documentTitle}?`);
+      } else if (isStudent && chunk.department && chunk.department !== 'All') {
+        suggestions.push(`What other ${chunk.department} rules or details should I know?`);
       }
     });
+
+    if (suggestions.length === 0) {
+      return [
+        'Are there any important deadlines or rules I should know?',
+        'Who should students contact for help with this?',
+      ];
+    }
 
     return Array.from(new Set(suggestions)).slice(0, 3);
   }

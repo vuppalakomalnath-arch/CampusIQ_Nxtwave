@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const sourceReferenceSchema = new mongoose.Schema(
   {
+    sourceNumber: Number,
     documentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Document',

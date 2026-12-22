@@ -23,7 +23,7 @@ export default function KnowledgeBasesPage() {
   };
 
   return (
-    <ProtectedRoute>
+    <ProtectedRoute allowedRoles={['admin', 'faculty']}>
       <AppShell>
         <div className="space-y-6 max-w-6xl mx-auto">
           {/* Header */}

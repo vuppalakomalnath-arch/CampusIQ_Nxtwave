@@ -35,7 +35,7 @@ const documentSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['UPLOADED', 'PROCESSING', 'READY', 'FAILED', 'ARCHIVED'],
+      enum: ['UPLOADED', 'PROCESSING', 'READY', 'IN_REVIEW', 'PUBLISHED', 'FAILED', 'ARCHIVED'],
       default: 'UPLOADED',
     },
     currentVersion: {
@@ -79,6 +79,24 @@ const documentSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: false,
+    },
+    reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    reviewedAt: {
+      type: Date,
+      default: null,
+    },
+    publishedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    publishedAt: {
+      type: Date,
+      default: null,
     },
   },
   {

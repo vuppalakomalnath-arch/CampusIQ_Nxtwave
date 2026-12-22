@@ -1,10 +1,14 @@
 const Tesseract = require('tesseract.js');
+const storageService = require('../services/storageService');
 
 class OCRService {
   async performOCR(filePath) {
     console.log(`[OCR] Starting OCR processing for: ${filePath}`);
     try {
-      const result = await Tesseract.recognize(filePath, 'eng', {
+      const target = storageService.isSupabaseLocation(filePath)
+        ? await storageService.getFileBuffer(filePath)
+        : filePath;
+      const result = await Tesseract.recognize(target, 'eng', {
         logger: (m) => {
           if (m.status === 'recognizing text') {
             // Optional progress logging

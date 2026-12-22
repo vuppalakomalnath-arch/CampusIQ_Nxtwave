@@ -4,6 +4,7 @@ import Link from 'next/link';
 import ProtectedRoute from '../../../components/ProtectedRoute/ProtectedRoute';
 import AppShell from '../../../components/AppShell/AppShell';
 import api from '../../../services/api';
+import { useAuthStore } from '../../../store/authStore';
 import {
   FileText,
   ArrowLeft,
@@ -20,6 +21,8 @@ import {
 export default function DocumentDetailPage() {
   const router = useRouter();
   const { id } = router.query;
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin';
 
   const [doc, setDoc] = useState(null);
   const [versions, setVersions] = useState([]);
@@ -69,6 +72,15 @@ export default function DocumentDetailPage() {
     }
   };
 
+  const handleLifecycleAction = async (action) => {
+    try {
+      await api.post(`/documents/${id}/${action}`);
+      await fetchDetails();
+    } catch (err) {
+      console.error(`Action ${action} failed:`, err);
+    }
+  };
+
   if (loading || !doc) {
     return (
       <ProtectedRoute allowedRoles={['admin', 'faculty']}>
@@ -99,8 +111,12 @@ export default function DocumentDetailPage() {
                   </span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      doc.status === 'READY'
-                        ? 'bg-emerald-500/10 text-emerald-400'
+                      doc.status === 'PUBLISHED'
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : doc.status === 'IN_REVIEW'
+                        ? 'bg-purple-500/15 text-purple-300'
+                        : doc.status === 'READY'
+                        ? 'bg-cyan-500/10 text-cyan-300'
                         : 'bg-amber-500/10 text-amber-400'
                     }`}
                   >
@@ -111,16 +127,43 @@ export default function DocumentDetailPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleReprocess}
-                disabled={reprocessing}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${reprocessing ? 'animate-spin' : ''}`} />
-                <span>Reprocess Chunks</span>
-              </button>
-            </div>
+            {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2">
+                {doc.status === 'READY' && (
+                  <button
+                    onClick={() => handleLifecycleAction('review')}
+                    className="flex items-center gap-1.5 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 py-2 text-xs font-semibold text-purple-300 hover:bg-purple-500/20 transition"
+                  >
+                    <span>Submit for Review</span>
+                  </button>
+                )}
+                {(doc.status === 'READY' || doc.status === 'IN_REVIEW') && (
+                  <button
+                    onClick={() => handleLifecycleAction('publish')}
+                    className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 transition"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Publish</span>
+                  </button>
+                )}
+                {(doc.status === 'PUBLISHED' || doc.status === 'IN_REVIEW') && (
+                  <button
+                    onClick={() => handleLifecycleAction('unpublish')}
+                    className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 transition"
+                  >
+                    <span>Unpublish</span>
+                  </button>
+                )}
+                <button
+                  onClick={handleReprocess}
+                  disabled={reprocessing}
+                  className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${reprocessing ? 'animate-spin' : ''}`} />
+                  <span>Reprocess Chunks</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Stats Bar */}

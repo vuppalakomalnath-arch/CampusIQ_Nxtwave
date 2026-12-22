@@ -17,6 +17,10 @@ export default function SourceCard({ source }) {
           <div className="min-w-0">
             <h4 className="truncate font-semibold text-slate-200">{source.documentTitle || 'College Document'}</h4>
             <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              {source.sourceNumber && (
+                <span className="font-semibold text-brand-300">Source {source.sourceNumber}</span>
+              )}
+              {source.sourceNumber && <span>•</span>}
               <span>{source.department || 'General'}</span>
               <span>•</span>
               <span>Page {source.pageNumber || 1}</span>

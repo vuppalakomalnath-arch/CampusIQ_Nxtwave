@@ -7,6 +7,7 @@ class AnswerGenerator {
     userPrompt,
     sourceReferences = [],
     isSufficient,
+    stripCitationsForClient = false,
     onChunk,
     options = {},
   }) {
@@ -39,7 +40,7 @@ class AnswerGenerator {
       : null;
 
     const streamFilter = trackedOnChunk
-      ? citationValidator.createStreamFilter(sourceReferences, trackedOnChunk)
+      ? citationValidator.createStreamFilter(sourceReferences, trackedOnChunk, { stripCitationsForClient })
       : null;
 
     if (provider) {
@@ -92,9 +93,11 @@ class AnswerGenerator {
     }
 
     // Fallback when no cloud LLM is configured or before any token was streamed
-    const fallbackAnswer = this.synthesizeFromContext(userPrompt, sourceReferences);
+    const fallbackAnswer = this.synthesizeFromContext(userPrompt, sourceReferences, { stripCitationsForClient });
     if (trackedOnChunk) {
-      trackedOnChunk(fallbackAnswer);
+      trackedOnChunk(
+        stripCitationsForClient ? citationValidator.stripInlineCitations(fallbackAnswer) : fallbackAnswer
+      );
     }
     return {
       content: fallbackAnswer,
@@ -106,9 +109,18 @@ class AnswerGenerator {
     };
   }
 
-  synthesizeFromContext(userPrompt, sourceReferences = []) {
+  synthesizeFromContext(userPrompt, sourceReferences = [], { stripCitationsForClient = false } = {}) {
     if (Array.isArray(sourceReferences) && sourceReferences.length > 0) {
       const topRefs = sourceReferences.slice(0, 3);
+      if (stripCitationsForClient) {
+        const cleanLines = topRefs
+          .map((ref) => (ref.snippet || ref.highlightPassage || '').trim())
+          .filter(Boolean)
+          .map((excerpt) => `- ${excerpt}`);
+        if (cleanLines.length > 0) {
+          return `Based on the available college information:\n\n${cleanLines.join('\n\n')}`;
+        }
+      }
       const lines = topRefs.map((ref, idx) => {
         const sourceNum = ref.sourceNumber || idx + 1;
         const excerpt = ref.snippet || ref.highlightPassage || '';

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import ProtectedRoute from '../ProtectedRoute/ProtectedRoute';
 import AppShell from '../AppShell/AppShell';
 import DocumentCard from './DocumentCard';
+import { useAuthStore } from '../../store/authStore';
 import {
   Bot,
   Search,
@@ -29,10 +30,12 @@ export default function PortalSectionLayout({
   onRetry = null,
   documents = [],
   emptyTitle = 'No Published Information Available Yet',
-  emptyDescription = 'College administrators have not published entries for this section yet. You can check verified documents or ask the AI Assistant.',
+  emptyDescription = 'College administrators have not published entries for this section yet. Ask the CampusIQ AI Assistant for help.',
   children,
   hasEntries = false,
 }) {
+  const user = useAuthStore((s) => s.user);
+  const isStaff = user?.role === 'admin' || user?.role === 'faculty';
   const chatHref = `/chat?q=${encodeURIComponent(aiPrompt || `Tell me about ${title}`)}&department=${encodeURIComponent(aiDepartment)}`;
 
   return (
@@ -152,18 +155,20 @@ export default function PortalSectionLayout({
                       <Bot className="h-3.5 w-3.5" />
                       <span>Ask AI Assistant</span>
                     </Link>
-                    <Link
-                      href="/knowledge-bases"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 border border-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition"
-                    >
-                      <span>Browse Knowledge Bases</span>
-                    </Link>
+                    {isStaff && (
+                      <Link
+                        href="/knowledge-bases"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 border border-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition"
+                      >
+                        <span>Browse Knowledge Bases</span>
+                      </Link>
+                    )}
                   </div>
                 </div>
               )}
 
-              {/* Related Official Documents */}
-              {documents && documents.length > 0 && (
+              {/* Related Official Documents (Staff only) */}
+              {isStaff && documents && documents.length > 0 && (
                 <section className="space-y-4 pt-2">
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-bold font-display text-slate-200 flex items-center gap-2">

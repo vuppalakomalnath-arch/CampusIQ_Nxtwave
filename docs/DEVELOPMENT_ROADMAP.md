@@ -40,15 +40,23 @@ This roadmap sequences the evolution of CampusIQ from its Phase 0 recovered stat
 
 ---
 
-## Phase 3 — Student Information Portal & Official Document Viewer *(Complete — Awaiting Approval)*
+## Phase 3 — Student Information Portal & Official Document Viewer *(Complete)*
 **Goal:** Deliver the full student-facing college portal capabilities.
 1. **Portal Data Models & APIs:** Added `PortalEntry` model and `/api/portal/*` endpoints (`dashboard`, `sections/:section`, `documents`, `documents/:id`).
 2. **Student Portal Pages:** Built `/dashboard` upgrade, `/portal/overview`, `/portal/departments`, `/portal/circulars`, `/portal/examinations`, `/portal/hostel`, `/portal/transport`, `/portal/library`, `/portal/facilities`, and `/portal/contacts`.
-3. **Official PDF & Document Viewer:** Built authenticated `/documents/[id]` viewer with `#page=N` deep-linking from `SourceCard.jsx` citations and contextual AI entry points across all portal pages.
+3. **Atlas Vector Search Verified:** Created `college_documents_vector_index` (`768` dims, cosine) on Atlas `campusIQ.documentchunks` and verified live `$vectorSearch` without fallback.
 
 ---
 
-## Phase 4 — Admin Publishing Workflow, Testing & CI/CD *(Next — Awaiting Approval)*
+## Phase 3.5 — Supabase Storage, Publishing Lifecycle & Student Privacy Hardening *(Complete)*
+**Goal:** Persist uploads durably, enforce explicit admin-only document publication, and present clean citation-free answers to students.
+1. **Supabase Persistent Storage:** Integrated `@supabase/supabase-js` with private `campusiq-documents` bucket (`annamithra`) across `storageService.js`, `parserService.js`, `ocrService.js`, `env.js`, and `render.yaml`.
+2. **Explicit Publishing Lifecycle & Admin-Only Mutations:** Added `IN_REVIEW` and `PUBLISHED` workflow (`Document.js`, `documentService.js`, `documentController.js`, `/admin/documents`), restricted document uploads/mutations/publishing strictly to `admin`, and enforced `PUBLISHED`-only student RAG retrieval.
+3. **Student Privacy & Citation-Free AI Presentation:** Blocked student access (`403`) to `/api/documents/:id/file` and `/api/portal/documents*`, removed student `DocumentCard`/`SourceCard`/`[Source N]`/scores/`sourceReferences` from portal/chat UI & API responses while preserving internal RAG validation and admin diagnostics.
+
+---
+
+## Phase 4 — Admin Portal CMS Workflow, Testing & CI/CD *(Next — Awaiting Approval)*
 **Goal:** Production readiness, editorial governance, and automated quality gates.
 1. **Admin Publishing & Governance:** Add `DRAFT` / `IN_REVIEW` / `PUBLISHED` / `ARCHIVED` workflow for documents and portal notices, plus structured admin editors.
 2. **Automated Test Suite:** Add Jest + Supertest backend tests (auth, RBAC, RAG retrieval, ingestion, citation validation) and Playwright/React Testing Library frontend tests.

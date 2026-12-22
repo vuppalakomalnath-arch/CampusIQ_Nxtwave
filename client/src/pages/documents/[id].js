@@ -53,8 +53,17 @@ export default function OfficialDocumentViewerPage() {
         objectUrlToRevoke = url;
         setBlobUrl(url);
       } catch (err) {
+        let message = err.response?.data?.message;
+        if (!message && err.response?.data instanceof Blob) {
+          try {
+            const parsed = JSON.parse(await err.response.data.text());
+            message = parsed?.message;
+          } catch {
+            // ignore non-JSON blob error body
+          }
+        }
         setError(
-          err.response?.data?.message ||
+          message ||
             'You are not authorized to view this document or it is not currently published.'
         );
       } finally {
@@ -93,7 +102,7 @@ export default function OfficialDocumentViewerPage() {
   const iframeSrc = blobUrl ? (isPdf ? `${blobUrl}#page=${targetPage}` : blobUrl) : '';
 
   return (
-    <ProtectedRoute>
+    <ProtectedRoute allowedRoles={['admin', 'faculty']}>
       <AppShell>
         <div className="space-y-6 max-w-6xl mx-auto">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-5">

@@ -112,7 +112,7 @@ describe('Phase 3 Student Portal API & Authorization Suite', () => {
       mimeType: 'text/plain',
       knowledgeBase: kbHostel._id,
       department: 'Hostel',
-      status: 'READY',
+      status: 'PUBLISHED',
       summary: 'Official curfew timings for campus hostels.',
     });
     const archivedDoc = await Document.create({
@@ -213,12 +213,12 @@ describe('Phase 3 Student Portal API & Authorization Suite', () => {
       assert.equal(badSection.status, 400);
 
       const badLimit = await fetch(`${baseUrl}/api/portal/documents?limit=500`, {
-        headers: { Authorization: `Bearer ${studentToken}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
       assert.equal(badLimit.status, 400);
 
       const badId = await fetch(`${baseUrl}/api/portal/documents/not-a-valid-id`, {
-        headers: { Authorization: `Bearer ${studentToken}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
       assert.equal(badId.status, 400);
     });
@@ -233,11 +233,12 @@ describe('Phase 3 Student Portal API & Authorization Suite', () => {
       });
       const body = await res.json();
       assert.equal(res.status, 200);
-      assert.equal(body.data.stats.publishedDocumentCount, 1);
+      assert.equal(body.data.stats.publishedDocumentCount, undefined);
       assert.equal(body.data.stats.activeCircularCount, 1);
       assert.equal(body.data.recentCirculars.length, 1);
       assert.equal(body.data.recentCirculars[0].title, 'Published Semester Academic Calendar');
-      assert.equal(body.data.recentDocuments[0].storageLocation, undefined);
+      assert.equal(body.data.recentDocuments.length, 0);
+      assert.equal(body.data.knowledgeBases.length, 0);
     });
 
     it('filters out DRAFT, ARCHIVED, and role-restricted entries on /api/portal/sections/:section', async (t) => {
@@ -250,6 +251,8 @@ describe('Phase 3 Student Portal API & Authorization Suite', () => {
       assert.equal(circRes.status, 200);
       assert.equal(circBody.data.entries.length, 1);
       assert.equal(circBody.data.entries[0].title, 'Published Semester Academic Calendar');
+      assert.equal(circBody.data.entries[0].document, null);
+      assert.equal(circBody.data.documents.length, 0);
 
       // Hostel entry linked to an ARCHIVED document must sanitize document link to null for student
       const hostelRes = await fetch(`${baseUrl}/api/portal/sections/hostel`, {
@@ -261,39 +264,36 @@ describe('Phase 3 Student Portal API & Authorization Suite', () => {
       assert.equal(hostelBody.data.entries[0].document, null);
     });
 
-    it('enforces student authorization on /api/portal/documents/:id and /api/documents/:id/file', async (t) => {
+    it('blocks student access to /api/portal/documents* and /api/documents/:id/file while preserving admin access', async (t) => {
       if (!mongoReady) return t.skip('Local MongoDB not running');
 
-      // Allowed READY doc
-      const okMeta = await fetch(`${baseUrl}/api/portal/documents/${readyDocId}`, {
+      // Student cannot browse portal document metadata or download original files (even PUBLISHED ones)
+      const studList = await fetch(`${baseUrl}/api/portal/documents`, {
         headers: { Authorization: `Bearer ${studentToken}` },
       });
-      assert.equal(okMeta.status, 200);
-      const okBody = await okMeta.json();
-      assert.equal(okBody.data.storageLocation, undefined);
+      assert.equal(studList.status, 403);
 
-      const okFile = await fetch(`${baseUrl}/api/documents/${readyDocId}/file`, {
+      const studMeta = await fetch(`${baseUrl}/api/portal/documents/${readyDocId}`, {
         headers: { Authorization: `Bearer ${studentToken}` },
       });
-      assert.equal(okFile.status, 200);
-      assert.match(await okFile.text(), /Gate closes at 10:00 PM/);
+      assert.equal(studMeta.status, 403);
 
-      // Archived & restricted docs denied to student
-      const archRes = await fetch(`${baseUrl}/api/portal/documents/${archivedDocId}`, {
+      const studFile = await fetch(`${baseUrl}/api/documents/${readyDocId}/file`, {
         headers: { Authorization: `Bearer ${studentToken}` },
       });
-      assert.equal(archRes.status, 403);
+      assert.equal(studFile.status, 403);
 
-      const restRes = await fetch(`${baseUrl}/api/portal/documents/${restrictedDocId}`, {
-        headers: { Authorization: `Bearer ${studentToken}` },
-      });
-      assert.equal(restRes.status, 403);
-
-      // Admin retains access
-      const adminRes = await fetch(`${baseUrl}/api/portal/documents/${restrictedDocId}`, {
+      // Admin retains full metadata & file access
+      const adminMeta = await fetch(`${baseUrl}/api/portal/documents/${restrictedDocId}`, {
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      assert.equal(adminRes.status, 200);
+      assert.equal(adminMeta.status, 200);
+
+      const adminFile = await fetch(`${baseUrl}/api/documents/${readyDocId}/file`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(adminFile.status, 200);
+      assert.match(await adminFile.text(), /Gate closes at 10:00 PM/);
     });
   });
 });

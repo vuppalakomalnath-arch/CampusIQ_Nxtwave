@@ -11,7 +11,7 @@ const listConversations = async (req, res, next) => {
 
 const getConversation = async (req, res, next) => {
   try {
-    const data = await conversationService.getConversation(req.params.id, req.user._id);
+    const data = await conversationService.getConversation(req.params.id, req.user);
     res.status(200).json({ success: true, data });
   } catch (error) {
     next(error);
@@ -46,7 +46,7 @@ const deleteConversation = async (req, res, next) => {
 const exportConversation = async (req, res, next) => {
   try {
     const format = (req.query.format || 'markdown').toLowerCase();
-    const exported = await conversationService.exportConversation(req.params.id, req.user._id, format);
+    const exported = await conversationService.exportConversation(req.params.id, req.user, format);
 
     if (format === 'json') {
       res.setHeader('Content-Type', 'application/json');

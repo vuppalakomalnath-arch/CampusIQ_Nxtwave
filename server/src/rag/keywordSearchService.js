@@ -79,7 +79,13 @@ class KeywordSearchService {
         const maxScore = Math.max(...textResults.map((r) => r.score || 1), 1);
         for (const r of textResults) {
           if (r.document && typeof r.document === 'object') {
-            if (['ARCHIVED', 'FAILED'].includes(r.document.status)) continue;
+            if (['UPLOADED', 'PROCESSING', 'ARCHIVED', 'FAILED'].includes(r.document.status)) continue;
+            if (Array.isArray(filter.allowedDocumentStatuses) && r.document.status && !filter.allowedDocumentStatuses.includes(r.document.status)) {
+              continue;
+            }
+            if ((filter.requirePublished || filter.userRole === 'student') && r.document.status !== 'PUBLISHED') {
+              continue;
+            }
             if (r.document.activeIngestionRunId && r.ingestionRunId && r.ingestionRunId !== r.document.activeIngestionRunId) continue;
           }
           if (r.knowledgeBase && typeof r.knowledgeBase === 'object' && r.knowledgeBase.status && r.knowledgeBase.status !== 'active') {
@@ -111,7 +117,13 @@ class KeywordSearchService {
 
       for (const chunk of chunks) {
         if (chunk.document && typeof chunk.document === 'object') {
-          if (['ARCHIVED', 'FAILED'].includes(chunk.document.status)) continue;
+          if (['UPLOADED', 'PROCESSING', 'ARCHIVED', 'FAILED'].includes(chunk.document.status)) continue;
+          if (Array.isArray(filter.allowedDocumentStatuses) && chunk.document.status && !filter.allowedDocumentStatuses.includes(chunk.document.status)) {
+            continue;
+          }
+          if ((filter.requirePublished || filter.userRole === 'student') && chunk.document.status !== 'PUBLISHED') {
+            continue;
+          }
           if (chunk.document.activeIngestionRunId && chunk.ingestionRunId && chunk.ingestionRunId !== chunk.document.activeIngestionRunId) continue;
         }
         if (chunk.knowledgeBase && typeof chunk.knowledgeBase === 'object' && chunk.knowledgeBase.status && chunk.knowledgeBase.status !== 'active') {

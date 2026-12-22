@@ -43,20 +43,25 @@ const upload = multer({
   },
 });
 
-// Authenticated document file access (role & status enforced in documentService)
-router.get('/:id/file', protect, documentController.getDocumentFile);
+// Staff-only document file access (students cannot download original PDFs/source files)
+router.get('/:id/file', protect, authorize('admin', 'faculty'), documentController.getDocumentFile);
 
-// Admin/faculty document management routes
-router.use(protect, authorize('admin', 'faculty'));
+// Read-only document metadata/versions for authorized admin and KB-scoped faculty
+router.get('/', protect, authorize('admin', 'faculty'), documentController.listDocuments);
+router.get('/:id', protect, authorize('admin', 'faculty'), documentController.getDocument);
+router.get('/:id/versions', protect, authorize('admin', 'faculty'), documentController.getVersions);
 
-router.get('/', documentController.listDocuments);
+// Strict Admin-only document upload, processing, lifecycle publishing, and archival routes
+router.use(protect, authorize('admin'));
+
 router.post('/upload', upload.single('file'), documentController.uploadDocument);
-router.get('/:id', documentController.getDocument);
 router.put('/:id', documentController.updateDocument);
 router.delete('/:id', documentController.deleteDocument);
 router.post('/:id/reprocess', documentController.reprocessDocument);
-router.get('/:id/versions', documentController.getVersions);
 router.post('/:id/versions', upload.single('file'), documentController.uploadNewVersion);
 router.post('/:id/restore/:versionId', documentController.restoreVersion);
+router.post('/:id/review', documentController.submitForReview);
+router.post('/:id/publish', documentController.publishDocument);
+router.post('/:id/unpublish', documentController.unpublishDocument);
 
 module.exports = router;

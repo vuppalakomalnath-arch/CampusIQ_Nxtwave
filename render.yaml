@@ -23,3 +23,11 @@ services:
         value: gemini
       - key: VECTOR_INDEX_NAME
         value: college_documents_vector_index
+      - key: DOCUMENT_STORAGE_PROVIDER
+        value: supabase
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: campusiq-documents

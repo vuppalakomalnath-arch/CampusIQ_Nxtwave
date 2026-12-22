@@ -38,6 +38,27 @@ function validateEnv(source = process.env) {
     }
   }
 
+  const storageProvider = (source.DOCUMENT_STORAGE_PROVIDER || 'local').trim().toLowerCase();
+  if (!['local', 'supabase'].includes(storageProvider)) {
+    errors.push('DOCUMENT_STORAGE_PROVIDER must be either "local" or "supabase"');
+  }
+
+  const supabaseUrl = typeof source.SUPABASE_URL === 'string' ? source.SUPABASE_URL.trim() : '';
+  const supabaseServiceRoleKey =
+    typeof source.SUPABASE_SERVICE_ROLE_KEY === 'string' ? source.SUPABASE_SERVICE_ROLE_KEY.trim() : '';
+  const supabaseStorageBucket =
+    (typeof source.SUPABASE_STORAGE_BUCKET === 'string' && source.SUPABASE_STORAGE_BUCKET.trim()) ||
+    'campusiq-documents';
+
+  if (storageProvider === 'supabase') {
+    if (!supabaseUrl || !supabaseUrl.startsWith('https://')) {
+      errors.push('SUPABASE_URL must be set to a valid https:// URL when DOCUMENT_STORAGE_PROVIDER=supabase');
+    }
+    if (!supabaseServiceRoleKey) {
+      errors.push('SUPABASE_SERVICE_ROLE_KEY is required when DOCUMENT_STORAGE_PROVIDER=supabase');
+    }
+  }
+
   if (errors.length > 0) {
     throw new Error(`[Config Error] Invalid environment configuration:\n - ${errors.join('\n - ')}`);
   }
@@ -70,9 +91,12 @@ function validateEnv(source = process.env) {
     REDIS_URL: source.REDIS_URL || 'redis://127.0.0.1:6379',
 
     // Storage
-    DOCUMENT_STORAGE_PROVIDER: source.DOCUMENT_STORAGE_PROVIDER || 'local',
+    DOCUMENT_STORAGE_PROVIDER: storageProvider,
     STORAGE_LOCAL_PATH: path.resolve(__dirname, '../../uploads'),
     MAX_UPLOAD_SIZE_MB: parseInt(source.MAX_UPLOAD_SIZE_MB || '20', 10),
+    SUPABASE_URL: supabaseUrl,
+    SUPABASE_SERVICE_ROLE_KEY: supabaseServiceRoleKey,
+    SUPABASE_STORAGE_BUCKET: supabaseStorageBucket,
 
     // RAG Thresholds
     SIMILARITY_THRESHOLD_HIGH: parseFloat(source.SIMILARITY_THRESHOLD_HIGH || '0.75'),

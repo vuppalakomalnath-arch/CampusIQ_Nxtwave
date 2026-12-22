@@ -42,9 +42,14 @@ class RetrievalService {
       };
     }
 
+    const allowedDocumentStatuses =
+      user?.role === 'admin' ? ['READY', 'IN_REVIEW', 'PUBLISHED'] : ['PUBLISHED'];
+
     const filter = {
       knowledgeBaseIds: accessibleKBIds,
       department: options.department || 'All',
+      userRole: user?.role || 'student',
+      allowedDocumentStatuses,
     };
 
     // 2. Hybrid search (vector + keyword, or safe keyword fallback)

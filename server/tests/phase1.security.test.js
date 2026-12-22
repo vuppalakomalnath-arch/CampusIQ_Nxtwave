@@ -238,20 +238,27 @@ describe('Phase 1 Security Hardening Regression Suite', () => {
       assert.equal(res.status, 401);
     });
 
-    it('allows student access to READY document in active student-allowed KB', async () => {
+    it('denies student access to original document files while allowing authorized faculty in active KB', async () => {
       stubAuthUser(mockUsers.student);
       stubDocument({
         _id: '507f1f77bcf86cd799439099',
         originalFilename: 'circular.txt',
         mimeType: 'text/plain',
-        status: 'READY',
+        status: 'PUBLISHED',
         storageLocation: testUploadFile,
         knowledgeBase: { status: 'active', allowedRoles: ['student', 'faculty', 'admin'] },
       });
 
-      const token = makeToken(mockUsers.student._id, 'student');
+      const studentTok = makeToken(mockUsers.student._id, 'student');
+      const studentRes = await fetch(`${baseUrl}/api/documents/507f1f77bcf86cd799439099/file`, {
+        headers: { Authorization: `Bearer ${studentTok}` },
+      });
+      assert.equal(studentRes.status, 403);
+
+      stubAuthUser(mockUsers.faculty);
+      const facultyTok = makeToken(mockUsers.faculty._id, 'faculty');
       const res = await fetch(`${baseUrl}/api/documents/507f1f77bcf86cd799439099/file`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${facultyTok}` },
       });
       const text = await res.text();
       assert.equal(res.status, 200);
