@@ -25,23 +25,55 @@ class StorageService {
     };
   }
 
+  resolveSafePath(storageLocation) {
+    if (!storageLocation || typeof storageLocation !== 'string') {
+      const err = new Error('Invalid storage location');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const baseDir = path.resolve(this.uploadDir);
+    const resolvedPath = path.resolve(baseDir, storageLocation);
+    const relative = path.relative(baseDir, resolvedPath);
+
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      const err = new Error('Access denied: invalid file path');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    return resolvedPath;
+  }
+
   async getFileBuffer(storageLocation) {
-    const resolvedPath = path.resolve(storageLocation);
+    const resolvedPath = this.resolveSafePath(storageLocation);
     if (!fs.existsSync(resolvedPath)) {
-      throw new Error(`File not found at storage location: ${storageLocation}`);
+      const err = new Error('Requested file is not available');
+      err.statusCode = 404;
+      throw err;
     }
     return fs.readFileSync(resolvedPath);
   }
 
+  getFileStream(storageLocation) {
+    const resolvedPath = this.resolveSafePath(storageLocation);
+    if (!fs.existsSync(resolvedPath)) {
+      const err = new Error('Requested file is not available');
+      err.statusCode = 404;
+      throw err;
+    }
+    return fs.createReadStream(resolvedPath);
+  }
+
   async deleteFile(storageLocation) {
     try {
-      const resolvedPath = path.resolve(storageLocation);
+      const resolvedPath = this.resolveSafePath(storageLocation);
       if (fs.existsSync(resolvedPath)) {
         fs.unlinkSync(resolvedPath);
         return true;
       }
     } catch (err) {
-      console.warn(`[Storage] Warning: Failed to delete file at ${storageLocation}:`, err.message);
+      console.warn(`[Storage] Warning: Failed to delete file:`, err.message);
     }
     return false;
   }

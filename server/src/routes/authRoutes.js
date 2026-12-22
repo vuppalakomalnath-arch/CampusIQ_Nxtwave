@@ -7,10 +7,11 @@ const { authLimiter } = require('../middlewares/rateLimiter');
 
 // Validation rules
 const registerValidation = [
-  body('name').trim().notEmpty().withMessage('Name is required'),
+  body('name').trim().notEmpty().withMessage('Name is required').isLength({ max: 100 }).withMessage('Name is too long'),
   body('email').isEmail().withMessage('Valid email is required').normalizeEmail(),
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
-  body('role').optional().isIn(['student', 'faculty', 'admin']).withMessage('Invalid role'),
+  body('department').optional().trim().isLength({ max: 100 }).withMessage('Department is too long'),
+  body('preferredLanguage').optional().trim().isLength({ max: 10 }).withMessage('Invalid language code'),
 ];
 
 const loginValidation = [

@@ -25,14 +25,34 @@ const documentChunkSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
-    // Dense vector embedding representation (dimension e.g. 768 for gemini or 1536 for openai/openrouter)
+    // Dense vector embedding representation (canonical 768-d for text-embedding-004)
     embedding: {
       type: [Number],
       default: undefined,
     },
+    embeddingDimension: {
+      type: Number,
+      default: 768,
+    },
+    embeddingModel: {
+      type: String,
+      default: 'text-embedding-004',
+    },
+    embeddingProvider: {
+      type: String,
+      default: 'gemini',
+    },
+    isSemanticEmbedding: {
+      type: Boolean,
+      default: true,
+    },
     pageNumber: {
       type: Number,
       default: 1,
+    },
+    pageRange: {
+      type: String,
+      default: '1',
     },
     chunkIndex: {
       type: Number,
@@ -49,9 +69,13 @@ const documentChunkSchema = new mongoose.Schema(
       sourceUrl: { type: String, default: '' },
       collectionSlug: { type: String, default: '' },
     },
+    ingestionRunId: {
+      type: String,
+      default: '',
+    },
     status: {
       type: String,
-      enum: ['ACTIVE', 'ARCHIVED'],
+      enum: ['STAGED', 'ACTIVE', 'ARCHIVED'],
       default: 'ACTIVE',
     },
   },

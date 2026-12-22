@@ -5,7 +5,7 @@ const { protect } = require('../middlewares/authMiddleware');
 const { chatLimiter } = require('../middlewares/rateLimiter');
 
 router.post('/', protect, chatLimiter, chatController.sendChatMessage);
-router.get('/stream', protect, chatController.streamChatMessage);
+router.get('/stream', protect, chatLimiter, chatController.streamChatMessage);
 router.post('/messages/:id/feedback', protect, chatController.submitFeedback);
 
 module.exports = router;

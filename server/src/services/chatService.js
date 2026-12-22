@@ -12,6 +12,7 @@ class ChatService {
     knowledgeBaseIds = [],
     department = 'All',
     onChunk = null,
+    signal = null,
   }) {
     // 1. Resolve or create Conversation
     let conversation;
@@ -44,10 +45,13 @@ class ChatService {
       content: message,
     });
 
-    // 3. Load recent history for conversational context (up to 4 prior turns)
-    const recentMessages = await Message.find({ conversation: conversation._id })
+    // 3. Load recent history for conversational context (exclude just-saved user message)
+    const recentMessages = await Message.find({
+      conversation: conversation._id,
+      _id: { $ne: userMsg._id },
+    })
       .sort({ createdAt: -1 })
-      .limit(6)
+      .limit(4)
       .lean();
     const history = recentMessages.reverse();
 
@@ -59,6 +63,7 @@ class ChatService {
       options: {
         knowledgeBaseIds: conversation.selectedKnowledgeBases,
         department: conversation.departmentScope,
+        signal,
       },
       onChunk,
     });

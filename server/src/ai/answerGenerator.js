@@ -1,11 +1,19 @@
 const providerFactory = require('./providerFactory');
+const citationValidator = require('../rag/citationValidator');
 
 class AnswerGenerator {
-  async generateGroundedAnswer({ systemPrompt, userPrompt, isSufficient, onChunk, options = {} }) {
-    // 1. If context was insufficient, strictly return the standardized unavailable message
+  async generateGroundedAnswer({
+    systemPrompt,
+    userPrompt,
+    sourceReferences = [],
+    isSufficient,
+    onChunk,
+    options = {},
+  }) {
+    // 1. If retrieval evidence is insufficient, strictly return the standardized unavailable message
     if (!isSufficient) {
       const unavailableMessage =
-        "I couldn't find reliable information about that in the available college knowledge base. Please check with the relevant department office or try rephrasing your question with specific college terms.";
+        "I couldn't find reliable information about that in the available college documents. Please check with the relevant department office or try rephrasing your question with specific college terms.";
       if (onChunk) {
         onChunk(unavailableMessage);
       }
@@ -15,17 +23,35 @@ class AnswerGenerator {
         provider: 'system_grounding_filter',
         model: 'heuristic_rejection',
         tokensUsed: 0,
+        providerError: null,
       };
     }
 
-    // 2. Select AI Provider
     const provider = providerFactory.getProvider();
-    
-    // 3. Generate answer via AI Provider if available
+    let providerError = null;
+    let emittedTokens = 0;
+
+    const trackedOnChunk = onChunk
+      ? (chunk) => {
+          if (chunk) emittedTokens += 1;
+          onChunk(chunk);
+        }
+      : null;
+
+    const streamFilter = trackedOnChunk
+      ? citationValidator.createStreamFilter(sourceReferences, trackedOnChunk)
+      : null;
+
     if (provider) {
       try {
-        if (onChunk) {
-          const streamResult = await provider.generateStream(systemPrompt, userPrompt, onChunk, options);
+        if (streamFilter) {
+          const streamResult = await provider.generateStream(
+            systemPrompt,
+            userPrompt,
+            (delta) => streamFilter.push(delta),
+            options
+          );
+          streamFilter.flush();
           if (streamResult && streamResult.content && streamResult.content.trim()) {
             return {
               content: streamResult.content,
@@ -33,6 +59,7 @@ class AnswerGenerator {
               provider: streamResult.provider,
               model: streamResult.model,
               tokensUsed: 0,
+              providerError: null,
             };
           }
         } else {
@@ -44,19 +71,30 @@ class AnswerGenerator {
               provider: result.provider,
               model: result.model,
               tokensUsed: result.tokensUsed,
+              providerError: null,
             };
           }
         }
       } catch (err) {
-        console.warn(`[AnswerGenerator] Cloud LLM error: ${err.message}. Falling back to grounded context synthesis.`);
+        if (err.name === 'AbortError' || options.signal?.aborted) {
+          throw err;
+        }
+        providerError = err.message || 'LLM provider error';
+        console.warn(`[AnswerGenerator] Cloud LLM error: ${providerError}`);
+
+        // Never append fallback synthesis onto an already-started partial stream
+        if (emittedTokens > 0) {
+          const streamInterruptedErr = new Error(`Stream interrupted after partial output: ${providerError}`);
+          streamInterruptedErr.statusCode = 502;
+          throw streamInterruptedErr;
+        }
       }
     }
 
-    // 4. Fallback: Direct Grounded Context Synthesis
-    // Extracts verified facts directly from the retrieved passages
-    const fallbackAnswer = this.synthesizeFromContext(userPrompt);
-    if (onChunk) {
-      onChunk(fallbackAnswer);
+    // Fallback when no cloud LLM is configured or before any token was streamed
+    const fallbackAnswer = this.synthesizeFromContext(userPrompt, sourceReferences);
+    if (trackedOnChunk) {
+      trackedOnChunk(fallbackAnswer);
     }
     return {
       content: fallbackAnswer,
@@ -64,16 +102,27 @@ class AnswerGenerator {
       provider: 'campusiq_grounded_synthesizer',
       model: 'deterministic_rag_extractor',
       tokensUsed: 0,
+      providerError,
     };
   }
 
-  synthesizeFromContext(userPrompt) {
+  synthesizeFromContext(userPrompt, sourceReferences = []) {
+    if (Array.isArray(sourceReferences) && sourceReferences.length > 0) {
+      const topRefs = sourceReferences.slice(0, 3);
+      const lines = topRefs.map((ref, idx) => {
+        const sourceNum = ref.sourceNumber || idx + 1;
+        const excerpt = ref.snippet || ref.highlightPassage || '';
+        return `- **${ref.documentTitle}** (Page ${ref.pageRange || ref.pageNumber || 1}): ${excerpt} [Source ${sourceNum}]`;
+      });
+      return `### Verified Information from College Knowledge Base\n\n${lines.join('\n\n')}`;
+    }
+
     const lines = userPrompt.split('\n').filter(Boolean);
     const docPassages = [];
     let collecting = false;
 
     for (const line of lines) {
-      if (line.startsWith('Verified College Knowledge Base Documents:')) {
+      if (line.startsWith('VERIFIED COLLEGE KNOWLEDGE BASE DOCUMENTS')) {
         collecting = true;
         continue;
       }
@@ -86,21 +135,13 @@ class AnswerGenerator {
     }
 
     if (docPassages.length === 0) {
-      return "Based on the verified college documents, here is the relevant institutional information regarding your inquiry.";
+      return "I couldn't find reliable information about that in the available college documents.";
     }
 
-    // Format clean markdown answer from the retrieved passages
-    let answer = "### 📋 Grounded Information from College Knowledge Base\n\n";
-    const bullets = docPassages
-      .filter((p) => !p.startsWith('[Source'))
-      .slice(0, 4);
-
-    bullets.forEach((b) => {
-      answer += `${b}\n\n`;
-    });
-
-    return answer.trim();
+    const bullets = docPassages.filter((p) => !p.startsWith('[Source')).slice(0, 3);
+    return `### Verified Information from College Knowledge Base\n\n${bullets.join('\n\n')}`.trim();
   }
 }
 
 module.exports = new AnswerGenerator();
+module.exports.AnswerGenerator = AnswerGenerator;

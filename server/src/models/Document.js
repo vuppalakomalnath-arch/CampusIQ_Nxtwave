@@ -42,6 +42,10 @@ const documentSchema = new mongoose.Schema(
       type: Number,
       default: 1,
     },
+    activeIngestionRunId: {
+      type: String,
+      default: '',
+    },
     ocrStatus: {
       type: String,
       enum: ['NOT_REQUIRED', 'PENDING', 'SUCCESS', 'FAILED'],

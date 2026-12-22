@@ -33,7 +33,19 @@ const streamChatMessage = async (req, res) => {
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
 
+  const abortController = new AbortController();
+  let clientClosed = false;
+
+  const onClose = () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      abortController.abort();
+    }
+  };
+  req.on('close', onClose);
+
   const sendEvent = (event, data) => {
+    if (clientClosed || res.writableEnded || res.destroyed) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
@@ -53,22 +65,35 @@ const streamChatMessage = async (req, res) => {
       message: message.trim(),
       knowledgeBaseIds: kbIds,
       department: department || 'All',
+      signal: abortController.signal,
       onChunk: (chunk) => {
         sendEvent('token', { delta: chunk });
       },
     });
 
-    sendEvent('complete', {
-      conversationId: result.conversationId,
-      userMessage: result.userMessage,
-      assistantMessage: result.assistantMessage,
-    });
+    if (!clientClosed) {
+      sendEvent('complete', {
+        conversationId: result.conversationId,
+        userMessage: result.userMessage,
+        assistantMessage: result.assistantMessage,
+      });
+    }
 
-    res.end();
+    if (!res.writableEnded) {
+      res.end();
+    }
   } catch (error) {
-    console.error('[ChatStream] Error:', error);
+    if (clientClosed || error.name === 'AbortError') {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    console.error('[ChatStream] Error:', error.message);
     sendEvent('error', { message: error.message || 'Stream generation failed' });
-    res.end();
+    if (!res.writableEnded) {
+      res.end();
+    }
+  } finally {
+    req.off('close', onClose);
   }
 };
 

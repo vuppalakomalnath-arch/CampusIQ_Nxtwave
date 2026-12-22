@@ -1,5 +1,119 @@
 const axios = require('axios');
+const { StringDecoder } = require('string_decoder');
 const aiConfig = require('../config/ai');
+
+function parseSSEStream(stream, onChunk, signal = null) {
+  return new Promise((resolve, reject) => {
+    const decoder = new StringDecoder('utf8');
+    let buffer = '';
+    let fullText = '';
+    let malformedEvents = 0;
+    let settled = false;
+
+    const cleanup = () => {
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      stream.removeListener('data', onData);
+      stream.removeListener('end', onEnd);
+      stream.removeListener('error', onError);
+    };
+
+    const finishResolve = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ content: fullText, malformedEvents });
+    };
+
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const processLine = (rawLine) => {
+      const line = rawLine.trim();
+      if (!line || line.startsWith(':')) return; // Ignore empty lines & SSE comments
+      if (!line.startsWith('data:')) return;
+
+      const payload = line.slice(5).trim();
+      if (!payload) return;
+      if (payload === '[DONE]') {
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(payload);
+        if (parsed.error) {
+          throw new Error(parsed.error.message || 'Upstream streaming provider error');
+        }
+        const delta = parsed.choices?.[0]?.delta?.content || '';
+        if (delta) {
+          fullText += delta;
+          if (onChunk) onChunk(delta);
+        }
+      } catch (err) {
+        if (err.message === 'Upstream streaming provider error' || err.message?.includes('Upstream')) {
+          finishReject(err);
+          return;
+        }
+        malformedEvents += 1;
+      }
+    };
+
+    const onData = (chunk) => {
+      if (settled) return;
+      buffer += decoder.write(chunk).replace(/\r\n/g, '\n');
+
+      let newlineIndex;
+      while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, newlineIndex);
+        buffer = buffer.slice(newlineIndex + 1);
+        processLine(line);
+        if (settled) return;
+      }
+    };
+
+    const onEnd = () => {
+      if (settled) return;
+      buffer += decoder.end();
+      if (buffer.trim()) {
+        for (const line of buffer.split('\n')) {
+          processLine(line);
+          if (settled) return;
+        }
+      }
+      finishResolve();
+    };
+
+    const onError = (err) => {
+      finishReject(err);
+    };
+
+    const onAbort = () => {
+      if (typeof stream.destroy === 'function') {
+        stream.destroy();
+      }
+      const abortErr = new Error('Client disconnected during stream');
+      abortErr.name = 'AbortError';
+      finishReject(abortErr);
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    stream.on('data', onData);
+    stream.on('end', onEnd);
+    stream.on('error', onError);
+  });
+}
 
 class OpenRouterProvider {
   constructor() {
@@ -26,7 +140,7 @@ class OpenRouterProvider {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        temperature: options.temperature || 0.2,
+        temperature: options.temperature ?? 0.2,
         max_tokens: options.maxTokens || 1000,
       },
       {
@@ -36,6 +150,8 @@ class OpenRouterProvider {
           'HTTP-Referer': 'https://campusiq.edu',
           'X-Title': 'CampusIQ College Chatbot',
         },
+        timeout: options.timeoutMs || 15000,
+        signal: options.signal,
       }
     );
 
@@ -64,7 +180,7 @@ class OpenRouterProvider {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        temperature: options.temperature || 0.2,
+        temperature: options.temperature ?? 0.2,
         max_tokens: options.maxTokens || 1000,
         stream: true,
       },
@@ -76,42 +192,22 @@ class OpenRouterProvider {
           'X-Title': 'CampusIQ College Chatbot',
         },
         responseType: 'stream',
+        timeout: options.timeoutMs || 20000,
+        signal: options.signal,
       }
     );
 
-    let fullText = '';
-    return new Promise((resolve, reject) => {
-      response.data.on('data', (chunk) => {
-        const lines = chunk.toString().split('\n').filter((l) => l.trim().startsWith('data: '));
-        for (const line of lines) {
-          const raw = line.replace(/^data:\s*/, '').trim();
-          if (raw === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(raw);
-            const delta = parsed.choices?.[0]?.delta?.content || '';
-            if (delta) {
-              fullText += delta;
-              if (onChunk) onChunk(delta);
-            }
-          } catch (e) {
-            // Ignore parse errors on partial streams
-          }
-        }
-      });
+    const result = await parseSSEStream(response.data, onChunk, options.signal);
 
-      response.data.on('end', () => {
-        resolve({
-          content: fullText,
-          provider: 'openrouter',
-          model,
-        });
-      });
-
-      response.data.on('error', (err) => {
-        reject(err);
-      });
-    });
+    return {
+      content: result.content,
+      malformedEvents: result.malformedEvents,
+      provider: 'openrouter',
+      model,
+    };
   }
 }
 
 module.exports = new OpenRouterProvider();
+module.exports.OpenRouterProvider = OpenRouterProvider;
+module.exports.parseSSEStream = parseSSEStream;

@@ -105,9 +105,30 @@ const deleteDocument = async (req, res, next) => {
   }
 };
 
+const getDocumentFile = async (req, res, next) => {
+  try {
+    const { doc, fileStream, safeFilename } = await documentService.getAuthorizedDocumentFile(
+      req.params.id,
+      req.user
+    );
+
+    const disposition = req.query.download === '1' || req.query.download === 'true' ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', doc.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `${disposition}; filename="${safeFilename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    fileStream.on('error', (err) => next(err));
+    fileStream.pipe(res);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   listDocuments,
   getDocument,
+  getDocumentFile,
   uploadDocument,
   uploadNewVersion,
   reprocessDocument,

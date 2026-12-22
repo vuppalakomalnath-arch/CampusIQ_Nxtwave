@@ -68,6 +68,9 @@ class DocumentService {
       document: doc._id,
       versionNumber: 1,
       storageLocation: file.path,
+      originalFilename: file.originalname,
+      mimeType: file.mimetype,
+      fileSizeBytes: file.size,
       changeNotes: 'Initial document upload',
       processingStatus: 'UPLOADED',
     });
@@ -79,6 +82,12 @@ class DocumentService {
   }
 
   async uploadNewVersion(documentId, file, changeNotes = 'Updated version') {
+    if (!file) {
+      const error = new Error('No document file uploaded');
+      error.statusCode = 400;
+      throw error;
+    }
+
     const doc = await Document.findById(documentId);
     if (!doc) {
       const error = new Error('Document not found');
@@ -86,25 +95,23 @@ class DocumentService {
       throw error;
     }
 
-    const nextVersion = (doc.currentVersion || 1) + 1;
-
-    doc.currentVersion = nextVersion;
-    doc.storageLocation = file.path;
-    doc.originalFilename = file.originalname;
-    doc.mimeType = file.mimetype;
-    doc.fileSizeBytes = file.size;
-    doc.status = 'UPLOADED';
-    await doc.save();
+    const latestVersion = await DocumentVersion.findOne({ document: doc._id })
+      .sort({ versionNumber: -1 })
+      .select('versionNumber');
+    const nextVersion = Math.max(doc.currentVersion || 1, latestVersion?.versionNumber || 0) + 1;
 
     await DocumentVersion.create({
       document: doc._id,
       versionNumber: nextVersion,
       storageLocation: file.path,
+      originalFilename: file.originalname,
+      mimeType: file.mimetype,
+      fileSizeBytes: file.size,
       changeNotes,
       processingStatus: 'UPLOADED',
     });
 
-    // Enqueue processing
+    // Enqueue processing; active version/chunks remain live until nextVersion succeeds
     await addDocumentProcessingJob(doc._id, nextVersion);
 
     return doc;
@@ -118,7 +125,7 @@ class DocumentService {
       throw error;
     }
 
-    doc.status = 'PROCESSING';
+    // Preserve active READY state and chunks until replacement chunks are verified
     doc.processingError = null;
     await doc.save();
 
@@ -138,20 +145,48 @@ class DocumentService {
       throw error;
     }
 
-    const doc = await Document.findById(documentId);
-    doc.currentVersion = version.versionNumber;
-    doc.storageLocation = version.storageLocation;
-    doc.extractedTextMetadata = version.extractedTextMetadata;
-    doc.chunkCount = version.chunkCount;
-    doc.status = version.processingStatus;
-    await doc.save();
+    const targetChunkCount = await DocumentChunk.countDocuments({
+      document: documentId,
+      versionNumber: version.versionNumber,
+      status: { $in: ['ACTIVE', 'ARCHIVED'] },
+    });
 
-    // Make chunks of this version active and archive others
-    await DocumentChunk.updateMany({ document: documentId }, { $set: { status: 'ARCHIVED' } });
+    if (version.processingStatus !== 'READY' || targetChunkCount === 0) {
+      const error = new Error(`Cannot restore version ${versionNumber}: no indexed chunks are available`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    // Activate target version chunks first, then archive other versions
     await DocumentChunk.updateMany(
-      { document: documentId, versionNumber: version.versionNumber },
+      { document: documentId, versionNumber: version.versionNumber, status: { $in: ['ACTIVE', 'ARCHIVED'] } },
       { $set: { status: 'ACTIVE' } }
     );
+    await DocumentChunk.updateMany(
+      { document: documentId, versionNumber: { $ne: version.versionNumber }, status: 'ACTIVE' },
+      { $set: { status: 'ARCHIVED' } }
+    );
+
+    const sampleRestoredChunk = await DocumentChunk.findOne({
+      document: documentId,
+      versionNumber: version.versionNumber,
+      status: 'ACTIVE',
+    })
+      .select('ingestionRunId')
+      .lean();
+
+    const doc = await Document.findById(documentId);
+    doc.currentVersion = version.versionNumber;
+    doc.activeIngestionRunId = sampleRestoredChunk?.ingestionRunId || '';
+    doc.storageLocation = version.storageLocation;
+    if (version.originalFilename) doc.originalFilename = version.originalFilename;
+    if (version.mimeType) doc.mimeType = version.mimeType;
+    if (version.fileSizeBytes) doc.fileSizeBytes = version.fileSizeBytes;
+    doc.extractedTextMetadata = version.extractedTextMetadata;
+    doc.chunkCount = version.chunkCount || targetChunkCount;
+    doc.status = version.processingStatus;
+    doc.processingError = null;
+    await doc.save();
 
     return doc;
   }
@@ -164,6 +199,47 @@ class DocumentService {
       throw error;
     }
     return doc;
+  }
+
+  async getAuthorizedDocumentFile(documentId, user) {
+    const doc = await Document.findById(documentId).populate('knowledgeBase', 'name slug status allowedRoles');
+    if (!doc) {
+      const error = new Error('Document not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (user.role !== 'admin') {
+      const kb = doc.knowledgeBase;
+      if (!kb || kb.status !== 'active') {
+        const error = new Error('Document is not available');
+        error.statusCode = 403;
+        throw error;
+      }
+
+      if (!Array.isArray(kb.allowedRoles) || !kb.allowedRoles.includes(user.role)) {
+        const error = new Error('You are not authorized to access this document');
+        error.statusCode = 403;
+        throw error;
+      }
+
+      if (user.role === 'student' && doc.status !== 'READY') {
+        const error = new Error('Document is not published for student access');
+        error.statusCode = 403;
+        throw error;
+      }
+    }
+
+    const fileStream = storageService.getFileStream(doc.storageLocation);
+    const safeFilename = (doc.originalFilename || 'document')
+      .replace(/[/\\?%*:|"<>]/g, '_')
+      .replace(/[\r\n]/g, '');
+
+    return {
+      doc,
+      fileStream,
+      safeFilename,
+    };
   }
 
   async deleteDocument(id) {

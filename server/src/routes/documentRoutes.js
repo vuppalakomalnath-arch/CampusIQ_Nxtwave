@@ -43,7 +43,10 @@ const upload = multer({
   },
 });
 
-// Admin-only document routes
+// Authenticated document file access (role & status enforced in documentService)
+router.get('/:id/file', protect, documentController.getDocumentFile);
+
+// Admin/faculty document management routes
 router.use(protect, authorize('admin', 'faculty'));
 
 router.get('/', documentController.listDocuments);

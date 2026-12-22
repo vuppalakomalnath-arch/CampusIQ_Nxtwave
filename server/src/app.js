@@ -68,8 +68,7 @@ if (env.NODE_ENV !== 'production') {
   app.use(morgan('dev'));
 }
 
-// Serve uploaded documents statically with auth checks or direct access
-app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
+// Uploaded documents are served exclusively via authenticated /api/documents/:id/file
 
 // Root & Health checks
 app.get('/api/health', (req, res) => {

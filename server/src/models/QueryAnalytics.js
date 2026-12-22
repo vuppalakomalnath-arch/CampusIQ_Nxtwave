@@ -30,9 +30,33 @@ const queryAnalyticsSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    embeddingLatencyMs: {
+      type: Number,
+      default: 0,
+    },
+    vectorSearchLatencyMs: {
+      type: Number,
+      default: 0,
+    },
+    keywordSearchLatencyMs: {
+      type: Number,
+      default: 0,
+    },
+    rerankLatencyMs: {
+      type: Number,
+      default: 0,
+    },
     generationLatencyMs: {
       type: Number,
       default: 0,
+    },
+    retrievalMethod: {
+      type: String,
+      default: 'hybrid_rrf',
+    },
+    semanticSearchAvailable: {
+      type: Boolean,
+      default: true,
     },
     candidateCount: {
       type: Number,
@@ -41,6 +65,18 @@ const queryAnalyticsSchema = new mongoose.Schema(
     selectedChunkCount: {
       type: Number,
       default: 0,
+    },
+    citationValidationFailed: {
+      type: Boolean,
+      default: false,
+    },
+    invalidCitationCount: {
+      type: Number,
+      default: 0,
+    },
+    providerError: {
+      type: String,
+      default: null,
     },
     topRelevanceScore: {
       type: Number,

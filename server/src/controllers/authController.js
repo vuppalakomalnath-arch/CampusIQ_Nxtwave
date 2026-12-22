@@ -1,13 +1,22 @@
+const { validationResult } = require('express-validator');
 const authService = require('../services/authService');
 
 const register = async (req, res, next) => {
   try {
-    const { name, email, password, role, department, preferredLanguage } = req.body;
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0].msg,
+        errors: errors.array(),
+      });
+    }
+
+    const { name, email, password, department, preferredLanguage } = req.body;
     const result = await authService.registerUser({
       name,
       email,
       password,
-      role,
       department,
       preferredLanguage,
     });
@@ -24,6 +33,15 @@ const register = async (req, res, next) => {
 
 const login = async (req, res, next) => {
   try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0].msg,
+        errors: errors.array(),
+      });
+    }
+
     const { email, password } = req.body;
     const result = await authService.loginUser({ email, password });
 

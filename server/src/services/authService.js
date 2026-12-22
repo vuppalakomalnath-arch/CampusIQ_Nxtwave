@@ -9,7 +9,7 @@ class AuthService {
     });
   }
 
-  async registerUser({ name, email, password, role, department, preferredLanguage }) {
+  async registerUser({ name, email, password, department, preferredLanguage }) {
     const existingUser = await User.findOne({ email: email.toLowerCase() });
     if (existingUser) {
       const error = new Error('Email is already registered');
@@ -21,7 +21,7 @@ class AuthService {
       name,
       email: email.toLowerCase(),
       password,
-      role: role || 'student',
+      role: 'student',
       department: department || 'General',
       preferredLanguage: preferredLanguage || 'en',
     });

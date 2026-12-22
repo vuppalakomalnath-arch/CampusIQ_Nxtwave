@@ -263,8 +263,16 @@ In your MongoDB Atlas Dashboard:
        {
          "type": "filter",
          "path": "status"
+       },
+       {
+         "type": "filter",
+         "path": "department"
+       },
+       {
+         "type": "filter",
+         "path": "isSemanticEmbedding"
        }
      ]
    }
    ```
-*(Note: If vector search index is not created, CampusIQ automatically uses high-performance Cosine similarity filtering).*
+*(Note: CampusIQ passes `knowledgeBase` and `status` in `$vectorSearch.filter` and filters `department` / `isSemanticEmbedding` in a post-`$vectorSearch` `$match` stage so both the 2-filter and 4-filter Atlas definitions work safely. If no Atlas Vector Search index is created, CampusIQ falls back to Cosine similarity filtering.)*

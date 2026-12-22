@@ -33,6 +33,18 @@ const processingJobSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    lockOwner: {
+      type: String,
+      default: null,
+    },
+    leaseExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    bullmqJobId: {
+      type: String,
+      default: null,
+    },
     logs: [
       {
         timestamp: { type: Date, default: Date.now },

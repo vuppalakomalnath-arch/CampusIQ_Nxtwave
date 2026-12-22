@@ -15,6 +15,18 @@ const documentVersionSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    originalFilename: {
+      type: String,
+      default: '',
+    },
+    mimeType: {
+      type: String,
+      default: '',
+    },
+    fileSizeBytes: {
+      type: Number,
+      default: 0,
+    },
     contentHash: {
       type: String,
       default: '',
@@ -40,6 +52,14 @@ const documentVersionSchema = new mongoose.Schema(
     changeNotes: {
       type: String,
       default: 'Initial upload',
+    },
+    processingLockOwner: {
+      type: String,
+      default: null,
+    },
+    processingLeaseExpiresAt: {
+      type: Date,
+      default: null,
     },
   },
   {

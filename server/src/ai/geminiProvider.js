@@ -4,7 +4,7 @@ const aiConfig = require('../config/ai');
 class GeminiProvider {
   constructor() {
     this.apiKey = aiConfig.gemini.apiKey;
-    this.defaultModel = aiConfig.gemini.defaultModel || 'gemini-1.5-flash';
+    this.defaultModel = aiConfig.gemini.defaultModel || 'gemini-2.5-flash';
     if (this.apiKey) {
       this.genAI = new GoogleGenerativeAI(this.apiKey);
     }
@@ -15,11 +15,17 @@ class GeminiProvider {
   }
 
   resolveModel(model) {
-    if (!model) return 'gemini-1.5-flash';
-    if (model.includes('3.7') || model.includes('3.')) {
-      return 'gemini-1.5-flash';
+    if (!model) return 'gemini-2.5-flash';
+    const normalized = String(model).trim();
+    // Map retired 1.5 models or invalid 3.5 alias to current stable Gemini 2.5 Flash
+    if (
+      normalized.startsWith('gemini-1.5-') ||
+      normalized === 'gemini-3.5-flash' ||
+      normalized === 'gemini-3.7-flash'
+    ) {
+      return 'gemini-2.5-flash';
     }
-    return model;
+    return normalized;
   }
 
   async generateAnswer(systemPrompt, userPrompt, options = {}) {
@@ -78,9 +84,14 @@ class GeminiProvider {
 
     let fullText = '';
     for await (const chunk of resultStream.stream) {
+      if (options.signal?.aborted) {
+        const abortErr = new Error('Client disconnected during stream');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       const chunkText = chunk.text();
       fullText += chunkText;
-      if (onChunk) {
+      if (onChunk && chunkText) {
         onChunk(chunkText);
       }
     }

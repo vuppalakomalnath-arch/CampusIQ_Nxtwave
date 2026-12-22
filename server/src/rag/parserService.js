@@ -3,6 +3,14 @@ const pdfParse = require('pdf-parse');
 const mammoth = require('mammoth');
 
 class ParserService {
+  normalizeText(text = '') {
+    return String(text)
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
   async parseFile(filePath, mimeType, originalFilename = '') {
     const ext = (originalFilename.split('.').pop() || '').toLowerCase();
 
@@ -21,7 +29,6 @@ class ParserService {
     ) {
       return await this.parseText(filePath);
     } else {
-      // Fallback: Attempt plain text read
       try {
         return await this.parseText(filePath);
       } catch (err) {
@@ -32,22 +39,80 @@ class ParserService {
 
   async parsePDF(filePath) {
     const dataBuffer = fs.readFileSync(filePath);
+    return await this.parsePDFBuffer(dataBuffer);
+  }
+
+  async parsePDFBuffer(dataBuffer) {
     try {
-      const data = await pdfParse(dataBuffer);
-      const text = (data.text || '').trim();
-      const pageCount = data.numpages || 1;
+      const pages = [];
+      let sequentialPage = 0;
+
+      const pagerender = async (pageData) => {
+        sequentialPage += 1;
+        const pageNumber =
+          typeof pageData.pageIndex === 'number'
+            ? pageData.pageIndex + 1
+            : typeof pageData.pageNumber === 'number'
+            ? pageData.pageNumber
+            : sequentialPage;
+
+        const textContent = await pageData.getTextContent({
+          normalizeWhitespace: false,
+          disableCombineTextItems: false,
+        });
+
+        let lastY = null;
+        let pageText = '';
+        for (const item of textContent.items) {
+          const y = item.transform ? item.transform[5] : null;
+          if (lastY === y || lastY === null) {
+            pageText += item.str;
+          } else {
+            pageText += '\n' + item.str;
+          }
+          lastY = y;
+        }
+
+        const normalizedPageText = this.normalizeText(pageText);
+        pages.push({
+          pageNumber,
+          text: normalizedPageText,
+        });
+
+        return normalizedPageText;
+      };
+
+      // Convert Node Buffer to a plain Uint8Array so pdf.js v1.10 is unaffected by Mongoose/BSON Buffer extensions
+      const pdfBytes = new Uint8Array(dataBuffer);
+      const data = await pdfParse(pdfBytes, { pagerender });
+      const sortedPages = pages.sort((a, b) => a.pageNumber - b.pageNumber);
+      const combinedText = sortedPages
+        .map((p) => p.text)
+        .filter(Boolean)
+        .join('\n\n')
+        .trim() || this.normalizeText(data.text || '');
+
+      const pageCount = data.numpages || sortedPages.length || 1;
+      const finalPages =
+        sortedPages.length > 0
+          ? sortedPages
+          : combinedText
+          ? [{ pageNumber: 1, text: combinedText }]
+          : [];
 
       return {
-        text,
+        text: combinedText,
+        pages: finalPages,
         pageCount,
-        charCount: text.length,
-        wordCount: text ? text.split(/\s+/).length : 0,
-        isSufficient: text.length > 50, // Flag for OCR fallback
+        charCount: combinedText.length,
+        wordCount: combinedText ? combinedText.split(/\s+/).length : 0,
+        isSufficient: combinedText.length > 50,
       };
     } catch (err) {
       console.warn(`[Parser] PDF parse failed, may require OCR: ${err.message}`);
       return {
         text: '',
+        pages: [],
         pageCount: 1,
         charCount: 0,
         wordCount: 0,
@@ -58,9 +123,10 @@ class ParserService {
 
   async parseDOCX(filePath) {
     const result = await mammoth.extractRawText({ path: filePath });
-    const text = (result.value || '').trim();
+    const text = this.normalizeText(result.value || '');
     return {
       text,
+      pages: text ? [{ pageNumber: 1, text }] : [],
       pageCount: 1,
       charCount: text.length,
       wordCount: text ? text.split(/\s+/).length : 0,
@@ -69,9 +135,10 @@ class ParserService {
   }
 
   async parseText(filePath) {
-    const text = fs.readFileSync(filePath, 'utf8').trim();
+    const text = this.normalizeText(fs.readFileSync(filePath, 'utf8'));
     return {
       text,
+      pages: text ? [{ pageNumber: 1, text }] : [],
       pageCount: 1,
       charCount: text.length,
       wordCount: text ? text.split(/\s+/).length : 0,
@@ -81,3 +148,4 @@ class ParserService {
 }
 
 module.exports = new ParserService();
+module.exports.ParserService = ParserService;
