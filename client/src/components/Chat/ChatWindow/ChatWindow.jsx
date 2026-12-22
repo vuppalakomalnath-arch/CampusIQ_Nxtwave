@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/router';
 import { useChatStore } from '../../../store/chatStore';
 import { useKnowledgeBaseStore } from '../../../store/knowledgeBaseStore';
 import { sendStreamChat } from '../../../services/chatStream';
@@ -9,6 +10,7 @@ import { Send, Sparkles, Filter, Loader2, Download, Trash2, Bot } from 'lucide-r
 import api from '../../../services/api';
 
 export default function ChatWindow() {
+  const router = useRouter();
   const [inputQuery, setInputQuery] = useState('');
   const messagesEndRef = useRef(null);
 
@@ -34,6 +36,16 @@ export default function ChatWindow() {
   useEffect(() => {
     fetchCollections();
   }, [fetchCollections]);
+
+  useEffect(() => {
+    if (!router.isReady) return;
+    if (typeof router.query.q === 'string' && router.query.q.trim()) {
+      setInputQuery(router.query.q);
+    }
+    if (typeof router.query.department === 'string' && router.query.department.trim()) {
+      setDepartmentFilter(router.query.department);
+    }
+  }, [router.isReady, router.query.q, router.query.department, setDepartmentFilter]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

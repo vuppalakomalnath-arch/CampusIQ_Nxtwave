@@ -48,9 +48,9 @@
 
 ---
 
-## 2. Atlas Index Requirements (Manual Deployment)
+## 2. Atlas Index Requirements (Deployed & Verified)
 
-Before using `$vectorSearch` on MongoDB Atlas, create the search index named `college_documents_vector_index` on collection `documentchunks` (per `README.md`):
+Created programmatically on MongoDB Atlas (`documentchunks` collection, index name `college_documents_vector_index`) and verified `status: "READY"`, `queryable: true`, `searchLatencyMs: 79` (`cosineFallbackCalled: false`):
 ```json
 {
   "fields": [
@@ -62,7 +62,6 @@ Before using `$vectorSearch` on MongoDB Atlas, create the search index named `co
   ]
 }
 ```
-*(Creating this Atlas Search index in the Atlas UI is a manual cloud-console step.)*
 
 ---
 

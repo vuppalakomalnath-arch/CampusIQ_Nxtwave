@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-22  
 **Branch:** `phase-1-security-hardening` *(Phase 1 & Phase 2 changes preserved uncommitted)*  
-**Verdict:** **Approved for Phase 3 progression on MongoDB Atlas + Gemini** *(32/32 regression tests passing + live MongoDB Atlas & live Gemini E2E ingestion, retrieval, streaming, citation validation, and out-of-scope rejection verified; live Atlas `$vectorSearch` index creation, OpenRouter, and Redis/BullMQ remain unverified until configured)*.
+**Verdict:** **Approved for Phase 3 progression on MongoDB Atlas + Gemini** *(39/39 regression tests passing + live MongoDB Atlas `$vectorSearch` index `college_documents_vector_index` created, `READY`, and verified at `79ms` latency + live Gemini E2E ingestion, retrieval, streaming, citation validation, and out-of-scope rejection verified; OpenRouter and Redis/BullMQ remain deferred per `CAMPUSIQ_PENDING_TRACKER.md`)*.
 
 ---
 
@@ -25,13 +25,16 @@ Live credentials were configured by the user in `server/.env` (Atlas `MONGODB_UR
 
 ## 2. MongoDB & Atlas Verification
 
-- **Connection:** Connected to `ac-aya6ipx-shard-00-01.tls1gpx.mongodb.net` (`ATLAS_COUNTS`: `0` KBs, `0` documents, `0` active chunks; `ATLAS_SEARCH_INDEXES: []`).
+- **Connection:** Connected to `ac-aya6ipx-shard-00-01.tls1gpx.mongodb.net`.
+- **Atlas Vector Search Index (`college_documents_vector_index` on `documentchunks`):**
+  - Created programmatically via `DocumentChunk.collection.createSearchIndex(...)` (`type: "vectorSearch"`, `numDimensions: 768`, `similarity: "cosine"`, filter paths: `knowledgeBase`, `status`, `department`, `isSemanticEmbedding`).
+  - Verified `status: "READY"` and `queryable: true`.
+  - Controlled live `$vectorSearch` test (`task-509`, with `DocumentChunk.find` spied to verify zero cosine fallback): `cosineFallbackCalled: false`, `count: 1`, `topScore: 0.9314`, `searchLatencyMs: 79`. Excluded `isSemanticEmbedding: false`, `ARCHIVED` document, and unauthorized admin KB; temporary test records were deleted afterward.
 - **Live Atlas E2E Ingestion & Retrieval (`task-421`):**
   - Ingested a 3-page PDF into Atlas (`3_LIVE_ATLAS_INGESTION: {"chunkCount":3,"pages":[1,2,3]}`) with real 768-d `gemini-embedding-001` vectors (`680ms` single-query embedding).
   - Grounded query `"What is the campus hostel gate curfew timing on weekdays?"` returned `answerStatus: "GROUNDED"`, `topPage: 2`, `confidence: "High"`, `topScore: 0.9057`, `totalLatencyMs: 1395`, `citationDiagnostics: {"passed":true,"validCount":1,"invalidCount":0,"pageMismatchCount":0}`.
   - Out-of-scope query `"What is the recipe for chocolate lava cake?"` returned `answerStatus: "UNAVAILABLE"`, `topScore: 0.2862`, `sources: 0`.
   - Temporary test records and PDF were deleted in `finally`, leaving Atlas clean.
-- **Note:** Because `ATLAS_SEARCH_INDEXES` is currently `[]`, live Atlas retrieval executed via the exact cosine-similarity path rather than `$vectorSearch`. Creating `college_documents_vector_index` in Atlas Search UI (per `README.md`) is required to exercise `$vectorSearch` at scale.
 
 ---
 

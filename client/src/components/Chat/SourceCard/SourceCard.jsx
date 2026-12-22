@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FileText, ChevronDown, ChevronUp, ExternalLink, Award } from 'lucide-react';
+import Link from 'next/link';
+import { FileText, ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
 
 export default function SourceCard({ source }) {
   const [expanded, setExpanded] = useState(false);
@@ -51,8 +52,16 @@ export default function SourceCard({ source }) {
             "{source.snippet || source.highlightPassage}"
           </p>
           <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
-            <span>Collection: {source.collectionName || 'General'}</span>
-            <span>Version {source.versionNumber || 1}</span>
+            <span>Collection: {source.collectionName || 'General'} • v{source.versionNumber || 1}</span>
+            {source.documentId && (
+              <Link
+                href={`/documents/${source.documentId}?page=${source.pageNumber || 1}`}
+                className="inline-flex items-center gap-1 font-semibold text-brand-400 hover:text-brand-300"
+              >
+                <span>Open Document</span>
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            )}
           </div>
         </div>
       )}

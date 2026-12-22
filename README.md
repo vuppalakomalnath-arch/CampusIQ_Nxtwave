@@ -244,7 +244,7 @@ You can immediately sign in using any of the seeded accounts:
 
 In your MongoDB Atlas Dashboard:
 1. Go to **Atlas Search** → **Create Search Index** → **JSON Editor**.
-2. Select database `campusiq` and collection `documentchunks`.
+2. Select database `campusIQ` (case-sensitive) and collection `documentchunks`.
 3. Set index name to `college_documents_vector_index`.
 4. Use this index definition:
    ```json

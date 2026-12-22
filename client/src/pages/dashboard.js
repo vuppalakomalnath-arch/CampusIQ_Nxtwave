@@ -1,44 +1,80 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import ProtectedRoute from '../components/ProtectedRoute/ProtectedRoute';
 import AppShell from '../components/AppShell/AppShell';
+import api from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { useChatStore } from '../store/chatStore';
-import { useKnowledgeBaseStore } from '../store/knowledgeBaseStore';
 import {
   MessageSquare,
   BookOpen,
   ArrowRight,
   Sparkles,
   Clock,
-  CheckCircle2,
   FileText,
-  PlusCircle,
+  Building2,
+  GraduationCap,
+  Megaphone,
+  ClipboardCheck,
+  Home,
+  Bus,
+  Library,
+  FlaskConical,
+  PhoneCall,
+  AlertCircle,
+  Loader2,
+  ExternalLink,
 } from 'lucide-react';
 
 export default function Dashboard() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const { conversations, loadConversations, startNewChat } = useChatStore();
-  const { collections, fetchCollections } = useKnowledgeBaseStore();
+
+  const [portalData, setPortalData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     loadConversations();
-    fetchCollections();
-  }, [loadConversations, fetchCollections]);
+    const fetchSummary = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const res = await api.get('/portal/dashboard');
+        setPortalData(res.data.data);
+      } catch (err) {
+        setError(err.response?.data?.message || 'Unable to load portal summary.');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchSummary();
+  }, [loadConversations]);
 
   const handleStartChat = () => {
     startNewChat();
     router.push('/chat');
   };
 
-  const sampleQuickQuestions = [
-    { text: 'What is the required attendance to write semester exams?', dept: 'Exam Cell' },
-    { text: 'What are the annual tuition fees for engineering programs?', dept: 'Admissions' },
-    { text: 'What are the hostel gate curfew and night pass rules?', dept: 'Hostel' },
-    { text: 'What is the minimum CGPA required for campus placements?', dept: 'Placements' },
+  const portalShortcuts = [
+    { label: 'College Overview', href: '/portal/overview', icon: Building2, desc: 'Vision, mission & campus profile' },
+    { label: 'Departments', href: '/portal/departments', icon: GraduationCap, desc: 'Academic programs & labs' },
+    { label: 'Circulars & Notices', href: '/portal/circulars', icon: Megaphone, desc: 'Official circulars & updates' },
+    { label: 'Examinations', href: '/portal/examinations', icon: ClipboardCheck, desc: 'Schedules, results & rules' },
+    { label: 'Hostel Info', href: '/portal/hostel', icon: Home, desc: 'Residence rules & facilities' },
+    { label: 'Transportation', href: '/portal/transport', icon: Bus, desc: 'Bus routes, stops & timings' },
+    { label: 'Library', href: '/portal/library', icon: Library, desc: 'Hours, rules & digital access' },
+    { label: 'Labs & Facilities', href: '/portal/facilities', icon: FlaskConical, desc: 'Computing, sports & halls' },
+    { label: 'Contacts & Services', href: '/portal/contacts', icon: PhoneCall, desc: 'Offices & student support' },
   ];
+
+  const stats = portalData?.stats || {};
+  const recentCirculars = portalData?.recentCirculars || [];
+  const examNotifications = portalData?.examNotifications || [];
+  const recentAnnouncements = portalData?.recentAnnouncements || [];
+  const recentDocuments = portalData?.recentDocuments || [];
 
   return (
     <ProtectedRoute>
@@ -50,81 +86,242 @@ export default function Dashboard() {
               <div>
                 <div className="inline-flex items-center gap-2 rounded-full bg-brand-500/10 px-3 py-1 text-xs font-semibold text-brand-300 border border-brand-500/20 mb-3">
                   <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                  <span>College Knowledge Base Active</span>
+                  <span>CampusIQ Student Information Portal</span>
                 </div>
                 <h1 className="text-2xl md:text-3xl font-extrabold font-display text-white">
                   Welcome back, {user?.name?.split(' ')[0] || 'Student'}!
                 </h1>
                 <p className="mt-2 text-xs md:text-sm text-slate-300 max-w-xl leading-relaxed">
-                  CampusIQ is your institutional AI knowledge assistant. Ask questions grounded in official notices,
-                  academic guidelines, syllabi, fee structures, and campus policies.
+                  Browse verified college circulars, examination notices, department guides, hostel & transport details,
+                  or ask the AI assistant for citation-backed answers.
                 </p>
               </div>
 
-              <div className="flex shrink-0 gap-3">
+              <div className="flex flex-wrap shrink-0 gap-3">
                 <button
+                  type="button"
                   onClick={handleStartChat}
                   className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-cyan-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-500/25 transition hover:from-brand-500 hover:to-cyan-400"
                 >
                   <MessageSquare className="h-4 w-4" />
-                  <span>Start New Query</span>
+                  <span>Ask AI Assistant</span>
                 </button>
+                <Link
+                  href="/portal/circulars"
+                  className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/80 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition"
+                >
+                  <Megaphone className="h-4 w-4 text-brand-400" />
+                  <span>Latest Circulars</span>
+                </Link>
               </div>
             </div>
           </div>
 
-          {/* Quick Questions Grid */}
-          <div>
-            <h2 className="text-base font-bold font-display text-slate-200 mb-3 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-brand-400" />
-              <span>Frequently Asked Campus Questions</span>
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {sampleQuickQuestions.map((q, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => {
-                    startNewChat();
-                    router.push(`/chat?q=${encodeURIComponent(q.text)}`);
-                  }}
-                  className="glass-panel glass-panel-hover rounded-2xl p-4 text-left flex flex-col justify-between group"
-                >
-                  <p className="text-xs font-medium text-slate-200 group-hover:text-brand-300 transition">
-                    "{q.text}"
-                  </p>
-                  <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
-                    <span className="rounded bg-slate-800 px-2 py-0.5 font-medium">{q.dept}</span>
-                    <ArrowRight className="h-3 w-3 text-slate-500 group-hover:text-brand-400 group-hover:translate-x-0.5 transition" />
-                  </div>
-                </button>
-              ))}
+          {error && (
+            <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-center gap-2 text-xs text-rose-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* College Information Overview Metrics */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="glass-panel rounded-2xl p-5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Published Documents</span>
+              <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.publishedDocumentCount || 0}</p>
+              <span className="text-[11px] text-emerald-400">Indexed & student-accessible</span>
+            </div>
+            <div className="glass-panel rounded-2xl p-5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Knowledge Bases</span>
+              <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.knowledgeBaseCount || 0}</p>
+              <span className="text-[11px] text-brand-400">Active collections</span>
+            </div>
+            <div className="glass-panel rounded-2xl p-5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Departments</span>
+              <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.departmentCount || 0}</p>
+              <span className="text-[11px] text-purple-300">Covered scopes</span>
+            </div>
+            <div className="glass-panel rounded-2xl p-5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Active Circulars</span>
+              <p className="mt-2 text-2xl font-extrabold text-white">{loading ? '—' : stats.activeCircularCount || 0}</p>
+              <span className="text-[11px] text-amber-400">Published announcements</span>
             </div>
           </div>
 
-          {/* Two-Column Hub: Recent Conversations & Accessible Knowledge Collections */}
+          {/* Quick Access to College Services */}
+          <div>
+            <h2 className="text-base font-bold font-display text-slate-200 mb-3 flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-brand-400" />
+              <span>Quick Access to College Services</span>
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {portalShortcuts.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="glass-panel glass-panel-hover rounded-2xl p-4 flex items-center justify-between gap-3 group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500/10 text-brand-400 border border-brand-500/20">
+                        <Icon className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-xs font-bold text-slate-100 group-hover:text-brand-300 transition truncate">
+                          {item.label}
+                        </h3>
+                        <p className="text-[11px] text-slate-400 truncate">{item.desc}</p>
+                      </div>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-slate-500 group-hover:text-brand-400 group-hover:translate-x-0.5 transition shrink-0" />
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Circulars, Announcements & Exam Notifications */}
+          <div className="grid gap-6 lg:grid-cols-3">
+            {/* Recently Published Circulars */}
+            <div className="glass-panel rounded-2xl p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <Megaphone className="h-4 w-4 text-brand-400" />
+                  <span>Recent Circulars</span>
+                </h3>
+                <Link href="/portal/circulars" className="text-xs text-brand-400 hover:underline">
+                  View All
+                </Link>
+              </div>
+              {loading ? (
+                <div className="py-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-brand-400" /></div>
+              ) : recentCirculars.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center rounded-xl border border-dashed border-slate-800">
+                  No circulars published yet.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {recentCirculars.map((c) => (
+                    <div key={c._id} className="rounded-xl bg-slate-900/70 p-3 border border-slate-800 text-xs">
+                      <p className="font-semibold text-slate-200 line-clamp-1">{c.title}</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">{c.summary || c.category}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Latest Announcements */}
+            <div className="glass-panel rounded-2xl p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-amber-400" />
+                  <span>Announcements</span>
+                </h3>
+                <Link href="/portal/overview" className="text-xs text-brand-400 hover:underline">
+                  Overview
+                </Link>
+              </div>
+              {loading ? (
+                <div className="py-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-brand-400" /></div>
+              ) : recentAnnouncements.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center rounded-xl border border-dashed border-slate-800">
+                  No overview announcements published yet.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {recentAnnouncements.map((a) => (
+                    <div key={a._id} className="rounded-xl bg-slate-900/70 p-3 border border-slate-800 text-xs">
+                      <p className="font-semibold text-slate-200 line-clamp-1">{a.title}</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{a.summary || a.content}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Important Examination Notifications */}
+            <div className="glass-panel rounded-2xl p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+                  <span>Exam Notifications</span>
+                </h3>
+                <Link href="/portal/examinations" className="text-xs text-brand-400 hover:underline">
+                  Exam Portal
+                </Link>
+              </div>
+              {loading ? (
+                <div className="py-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-brand-400" /></div>
+              ) : examNotifications.length === 0 ? (
+                <p className="text-xs text-slate-400 py-6 text-center rounded-xl border border-dashed border-slate-800">
+                  No active examination notices published yet.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {examNotifications.map((e) => (
+                    <div key={e._id} className="rounded-xl bg-slate-900/70 p-3 border border-slate-800 text-xs">
+                      <p className="font-semibold text-slate-200 line-clamp-1">{e.title}</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">{e.summary || e.category}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Recently Accessed Documents & Conversations */}
           <div className="grid gap-6 lg:grid-cols-2">
-            {/* Recent Conversations */}
+            <div className="glass-panel rounded-2xl p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-brand-400" />
+                  <span>Published Official Documents</span>
+                </h3>
+                <Link href="/portal/circulars" className="text-xs text-brand-400 hover:underline">
+                  Browse All
+                </Link>
+              </div>
+              {recentDocuments.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
+                  No published documents available yet.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {recentDocuments.map((doc) => (
+                    <Link
+                      key={doc._id}
+                      href={`/documents/${doc._id}`}
+                      className="flex items-center justify-between rounded-xl bg-slate-900/60 p-3 text-xs transition hover:bg-slate-800 border border-slate-800/80"
+                    >
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <FileText className="h-3.5 w-3.5 text-brand-400 shrink-0" />
+                        <span className="truncate font-medium text-slate-200">{doc.title}</span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[10px] text-brand-400 shrink-0 ml-2">
+                        <span>{doc.department}</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="glass-panel rounded-2xl p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
                   <Clock className="h-4 w-4 text-slate-400" />
-                  <span>Recent Conversations</span>
+                  <span>Recent AI Conversations</span>
                 </h3>
                 <Link href="/chat" className="text-xs text-brand-400 hover:underline">
-                  View All
+                  Open Chat
                 </Link>
               </div>
-
               {conversations.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center">
-                  <p className="text-xs text-slate-400">No recent conversations yet.</p>
-                  <button
-                    onClick={handleStartChat}
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-brand-400 hover:underline"
-                  >
-                    <PlusCircle className="h-3.5 w-3.5" />
-                    <span>Start your first chat</span>
-                  </button>
+                <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
+                  No conversations yet. Start asking CampusIQ AI!
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -145,39 +342,6 @@ export default function Dashboard() {
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* Department Knowledge Collections */}
-            <div className="glass-panel rounded-2xl p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 text-brand-400" />
-                  <span>College Knowledge Bases</span>
-                </h3>
-                <Link href="/knowledge-bases" className="text-xs text-brand-400 hover:underline">
-                  Browse All
-                </Link>
-              </div>
-
-              <div className="space-y-2.5">
-                {collections.slice(0, 4).map((col) => (
-                  <div
-                    key={col._id}
-                    className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-3.5 text-xs flex items-center justify-between"
-                  >
-                    <div>
-                      <h4 className="font-semibold text-slate-200">{col.name}</h4>
-                      <p className="text-[11px] text-slate-400 line-clamp-1">{col.description}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 ml-3">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-semibold text-brand-400 border border-brand-500/20">
-                        <FileText className="h-3 w-3" />
-                        <span>{col.documentCount || 1} docs</span>
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         </div>

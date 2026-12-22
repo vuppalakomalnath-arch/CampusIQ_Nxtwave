@@ -15,6 +15,7 @@ const knowledgeBaseRoutes = require('./routes/knowledgeBaseRoutes');
 const documentRoutes = require('./routes/documentRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const analyticsRoutes = require('./routes/analyticsRoutes');
+const portalRoutes = require('./routes/portalRoutes');
 
 const app = express();
 
@@ -90,6 +91,7 @@ app.use('/api/documents', documentRoutes);
 app.use('/api/admin/documents', documentRoutes); // Alias
 app.use('/api/admin', adminRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/portal', portalRoutes);
 
 // Error Handling Middlewares
 app.use(notFound);

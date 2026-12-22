@@ -11,7 +11,7 @@ This roadmap sequences the evolution of CampusIQ from its Phase 0 recovered stat
 
 ---
 
-## Phase 1 — Security & Environment Hardening *(Next — Awaiting Approval)*
+## Phase 1 — Security & Environment Hardening *(Complete & Pushed)*
 **Goal:** Eliminate all Critical and High security vulnerabilities before feature expansion.
 1. **Fix Public Registration Role Escalation:**
    - Lock `POST /api/auth/register` (`authController.js` / `authService.js`) to always assign `role: 'student'`.
@@ -29,7 +29,7 @@ This roadmap sequences the evolution of CampusIQ from its Phase 0 recovered stat
 
 ---
 
-## Phase 2 — RAG Accuracy, Ingestion Reliability & Citation Integrity
+## Phase 2 & 2.1 — RAG Accuracy, Reliability & Atlas Vector Search *(Complete & Verified)*
 **Goal:** Ensure every AI answer is accurately cited, dimensionally consistent, and resilient.
 1. **Per-Page PDF Metadata:** Update `parserService.js` (`parsePDF`) and `chunkingService.js` so each chunk records its true source page number rather than `parsed.pageCount`.
 2. **Embedding Dimension Consistency:** Enforce uniform embedding dimensions across providers (`ai.js`, `embeddingService.js`, `vectorStoreService.js`) and record embedding model/dimension metadata on chunks.
@@ -40,15 +40,15 @@ This roadmap sequences the evolution of CampusIQ from its Phase 0 recovered stat
 
 ---
 
-## Phase 3 — Student Information Portal & Official Document Viewer
+## Phase 3 — Student Information Portal & Official Document Viewer *(Complete — Awaiting Approval)*
 **Goal:** Deliver the full student-facing college portal capabilities.
-1. **Portal Data Models & APIs:** Add structured endpoints for Circulars/Notices, Exam Updates, Academic Departments, Hostel Info, Bus Routes & Timings, Campus Facilities, and Important Contacts.
-2. **Student Portal Pages:** Build `/portal/overview`, `/portal/academics`, `/portal/notices`, `/portal/hostel`, `/portal/transport`, `/portal/facilities`, and `/portal/contacts`.
-3. **Official PDF & Document Viewer:** Build authenticated `/documents/[id]` viewer with page-jump support linked directly from `SourceCard.jsx` citations.
+1. **Portal Data Models & APIs:** Added `PortalEntry` model and `/api/portal/*` endpoints (`dashboard`, `sections/:section`, `documents`, `documents/:id`).
+2. **Student Portal Pages:** Built `/dashboard` upgrade, `/portal/overview`, `/portal/departments`, `/portal/circulars`, `/portal/examinations`, `/portal/hostel`, `/portal/transport`, `/portal/library`, `/portal/facilities`, and `/portal/contacts`.
+3. **Official PDF & Document Viewer:** Built authenticated `/documents/[id]` viewer with `#page=N` deep-linking from `SourceCard.jsx` citations and contextual AI entry points across all portal pages.
 
 ---
 
-## Phase 4 — Admin Publishing Workflow, Testing & CI/CD
+## Phase 4 — Admin Publishing Workflow, Testing & CI/CD *(Next — Awaiting Approval)*
 **Goal:** Production readiness, editorial governance, and automated quality gates.
 1. **Admin Publishing & Governance:** Add `DRAFT` / `IN_REVIEW` / `PUBLISHED` / `ARCHIVED` workflow for documents and portal notices, plus structured admin editors.
 2. **Automated Test Suite:** Add Jest + Supertest backend tests (auth, RBAC, RAG retrieval, ingestion, citation validation) and Playwright/React Testing Library frontend tests.

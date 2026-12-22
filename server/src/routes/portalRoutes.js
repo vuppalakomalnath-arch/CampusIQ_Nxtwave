@@ -1,0 +1,35 @@
+const express = require('express');
+const { param, query } = require('express-validator');
+const router = express.Router();
+const portalController = require('../controllers/portalController');
+const { protect } = require('../middlewares/authMiddleware');
+const { PORTAL_SECTIONS } = require('../models/PortalEntry');
+
+router.use(protect);
+
+const sectionValidation = [
+  param('section').isIn(PORTAL_SECTIONS).withMessage('Invalid portal section'),
+  query('page').optional().isInt({ min: 1, max: 1000 }).withMessage('Invalid page number'),
+  query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Invalid limit'),
+  query('search').optional().isString().isLength({ max: 150 }).withMessage('Search query too long'),
+  query('category').optional().isString().isLength({ max: 60 }).withMessage('Invalid category'),
+];
+
+const listDocsValidation = [
+  query('page').optional().isInt({ min: 1, max: 1000 }).withMessage('Invalid page number'),
+  query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Invalid limit'),
+  query('search').optional().isString().isLength({ max: 150 }).withMessage('Search query too long'),
+  query('department').optional().isString().isLength({ max: 100 }).withMessage('Invalid department'),
+  query('section').optional().isIn(PORTAL_SECTIONS).withMessage('Invalid portal section'),
+];
+
+const docIdValidation = [
+  param('id').isMongoId().withMessage('Invalid document ID'),
+];
+
+router.get('/dashboard', portalController.getDashboardSummary);
+router.get('/documents', listDocsValidation, portalController.listPortalDocuments);
+router.get('/documents/:id', docIdValidation, portalController.getPortalDocument);
+router.get('/sections/:section', sectionValidation, portalController.getSection);
+
+module.exports = router;
