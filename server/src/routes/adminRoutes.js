@@ -43,16 +43,27 @@ const updateUserStatusValidation = [
   body('isActive').isBoolean().withMessage('isActive must be a boolean'),
 ];
 
-// Admin CMS Dashboard, Review Queue & Governance Audit History
+const verifyPortalValidation = [
+  param('id').isMongoId().withMessage('Invalid portal entry ID'),
+  body('verificationStatus')
+    .isIn(['EXTRACTED', 'VERIFIED', 'INCOMPLETE', 'REJECTED'])
+    .withMessage('Invalid verificationStatus'),
+  body('verificationNotes').optional().isString().isLength({ max: 1000 }),
+];
+
+// Admin CMS Dashboard, Content Completeness, Review Queue & Governance Audit History
 router.get('/dashboard', adminCmsController.getAdminDashboard);
+router.get('/completeness', adminCmsController.getContentCompleteness);
 router.get('/review-queue', adminCmsController.getReviewQueue);
 router.get('/audit-logs', adminCmsController.getAuditLogs);
+router.post('/documents/:id/extract', idValidation, adminCmsController.extractFromDocument);
 
 // Admin Portal Content Management (All 9 Sections)
 router.get('/portal-entries', adminCmsController.listPortalEntries);
 router.get('/portal-entries/:id', idValidation, adminCmsController.getPortalEntry);
 router.post('/portal-entries', portalCreateValidation, adminCmsController.createPortalEntry);
 router.put('/portal-entries/:id', portalUpdateValidation, adminCmsController.updatePortalEntry);
+router.post('/portal-entries/:id/verify', verifyPortalValidation, adminCmsController.verifyPortalEntry);
 router.post('/portal-entries/:id/review', idValidation, adminCmsController.submitPortalEntryForReview);
 router.post('/portal-entries/:id/publish', idValidation, adminCmsController.publishPortalEntry);
 router.post('/portal-entries/:id/unpublish', idValidation, adminCmsController.unpublishPortalEntry);

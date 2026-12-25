@@ -31,6 +31,8 @@ export default function DocumentDetailPage() {
   const [versions, setVersions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [reprocessing, setReprocessing] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [extractResult, setExtractResult] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [previewText, setPreviewText] = useState('');
   const [previewError, setPreviewError] = useState('');
@@ -98,6 +100,20 @@ export default function DocumentDetailPage() {
       await fetchDetails();
     } catch (err) {
       setActionError(err.response?.data?.message || 'Failed to archive document');
+    }
+  };
+
+  const handleExtractDrafts = async () => {
+    setExtracting(true);
+    setActionError('');
+    setExtractResult(null);
+    try {
+      const res = await api.post(`/admin/documents/${id}/extract`);
+      setExtractResult(res.data.data);
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Failed to extract draft portal entries');
+    } finally {
+      setExtracting(false);
     }
   };
 
@@ -230,9 +246,38 @@ export default function DocumentDetailPage() {
                   <RefreshCw className={`h-3.5 w-3.5 ${reprocessing ? 'animate-spin' : ''}`} />
                   <span>{doc.status === 'FAILED' ? 'Retry Processing' : 'Reprocess Chunks'}</span>
                 </button>
+                {doc.chunkCount > 0 && ['READY', 'IN_REVIEW', 'PUBLISHED'].includes(doc.status) && (
+                  <button
+                    onClick={handleExtractDrafts}
+                    disabled={extracting}
+                    className="flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 transition disabled:opacity-50"
+                  >
+                    <Sparkles className={`h-3.5 w-3.5 ${extracting ? 'animate-spin' : ''}`} />
+                    <span>{extracting ? 'Extracting...' : 'Extract Draft Portal Entries'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
+
+          {extractResult && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-bold">
+                  Extracted {extractResult.createdCount} draft portal entries ({extractResult.skippedDuplicates?.length || 0} duplicates skipped)
+                </p>
+                <p className="text-[11px] text-emerald-300/80 mt-0.5">
+                  All extracted entries remain in DRAFT status until verified and published in Portal CMS.
+                </p>
+              </div>
+              <Link
+                href="/admin/portal"
+                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 transition"
+              >
+                Review Drafts in CMS
+              </Link>
+            </div>
+          )}
 
           {actionError && (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">

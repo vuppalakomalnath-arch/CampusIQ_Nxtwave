@@ -175,19 +175,55 @@ const updateUserStatus = async (req, res, next) => {
   }
 };
 
+const verifyPortalEntry = async (req, res, next) => {
+  try {
+    if (!handleValidation(req, res)) return;
+    const entry = await adminPortalService.verifyPortalEntry(req.params.id, req.body, req.user);
+    res.status(200).json({ success: true, message: `Entry marked as ${entry.verificationStatus}`, data: entry });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const extractFromDocument = async (req, res, next) => {
+  try {
+    if (!handleValidation(req, res)) return;
+    const result = await adminPortalService.extractDraftsFromDocument(req.params.id, req.user, req.body || {});
+    res.status(200).json({
+      success: true,
+      message: `Extracted ${result.createdCount} draft portal entries (${result.skippedDuplicates.length} duplicates skipped).`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getContentCompleteness = async (req, res, next) => {
+  try {
+    const data = await adminPortalService.getContentCompleteness();
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getAdminDashboard,
   getReviewQueue,
   getAuditLogs,
+  getContentCompleteness,
   listPortalEntries,
   getPortalEntry,
   createPortalEntry,
   updatePortalEntry,
+  verifyPortalEntry,
   submitPortalEntryForReview,
   publishPortalEntry,
   unpublishPortalEntry,
   archivePortalEntry,
   restorePortalEntry,
+  extractFromDocument,
   listUsers,
   provisionUser,
   updateUserRole,

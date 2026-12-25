@@ -4,7 +4,9 @@ const DocumentChunk = require('../models/DocumentChunk');
 const KnowledgeBase = require('../models/KnowledgeBase');
 const storageService = require('./storageService');
 const auditService = require('./auditService');
+const portalSearchService = require('./portalSearchService');
 const { addDocumentProcessingJob } = require('../queues/documentProcessingQueue');
+const { canAccessOriginalDocument } = require('../utils/sourceAccess');
 
 const EDITABLE_DOCUMENT_FIELDS = ['title', 'description', 'department', 'section', 'summary', 'faqList'];
 
@@ -29,6 +31,9 @@ class DocumentService {
   async getDocuments(query = {}, user = null) {
     const filter = {};
     if (user && user.role !== 'admin') {
+      if (!canAccessOriginalDocument(user)) {
+        return [];
+      }
       const authorizedKBs = await KnowledgeBase.find({
         status: 'active',
         allowedRoles: user.role,
@@ -90,6 +95,11 @@ class DocumentService {
       ]);
     }
     this.ensureAuthorizedKB(doc.knowledgeBase, user);
+    if (!canAccessOriginalDocument(user, doc)) {
+      const error = new Error('Original source documents are restricted to administrators and the Admissions department');
+      error.statusCode = 403;
+      throw error;
+    }
     return doc;
   }
 
@@ -365,6 +375,7 @@ class DocumentService {
     doc.updatedBy = user?._id || null;
     await doc.save();
     await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    portalSearchService.invalidateCache();
     await auditService.logAction({
       entityType: 'Document',
       entityId: doc._id,
@@ -400,6 +411,7 @@ class DocumentService {
     doc.updatedBy = user?._id || null;
     await doc.save();
     await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    portalSearchService.invalidateCache();
     await auditService.logAction({
       entityType: 'Document',
       entityId: doc._id,
@@ -458,6 +470,7 @@ class DocumentService {
     doc.updatedBy = user?._id || null;
     await doc.save();
     await this.syncKnowledgeBaseDocumentCount(doc.knowledgeBase?._id || doc.knowledgeBase);
+    portalSearchService.invalidateCache();
 
     await auditService.logAction({
       entityType: 'Document',
@@ -521,8 +534,8 @@ class DocumentService {
       throw error;
     }
 
-    if (user?.role === 'student') {
-      const error = new Error('Original source documents are restricted to authorized administrators and faculty');
+    if (!canAccessOriginalDocument(user, doc)) {
+      const error = new Error('Original source documents are restricted to administrators and the Admissions department');
       error.statusCode = 403;
       throw error;
     }
@@ -584,6 +597,7 @@ class DocumentService {
     // Update KB count (published documents only)
     const kbId = doc.knowledgeBase?._id || doc.knowledgeBase;
     await this.syncKnowledgeBaseDocumentCount(kbId);
+    portalSearchService.invalidateCache();
 
     await auditService.logAction({
       entityType: 'Document',

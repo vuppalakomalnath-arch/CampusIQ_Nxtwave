@@ -5,6 +5,8 @@ const STOPWORDS = new Set([
   'me', 'my', 'no', 'of', 'on', 'or', 'so', 'to', 'up', 'us', 'we',
   'the', 'and', 'for', 'are', 'was', 'has', 'had', 'not', 'but', 'you',
   'our', 'can', 'did', 'its', 'who', 'why', 'how',
+  'what', 'which', 'when', 'where', 'does', 'that', 'this', 'with', 'from',
+  'have', 'will', 'been', 'were', 'they', 'their', 'them', 'about', 'into',
 ]);
 
 function escapeRegex(str) {
@@ -58,7 +60,16 @@ class KeywordSearchService {
       queryFilter.knowledgeBase = { $in: filter.knowledgeBaseIds };
     }
     if (filter.department && filter.department !== 'All') {
-      queryFilter.department = filter.department;
+      const allowedDepts = Array.from(new Set([filter.department, 'General', 'All']));
+      const globalKBIds = Array.isArray(filter.globalKnowledgeBaseIds) ? filter.globalKnowledgeBaseIds : [];
+      if (globalKBIds.length > 0) {
+        queryFilter.$or = [
+          { department: { $in: allowedDepts } },
+          { knowledgeBase: { $in: globalKBIds } },
+        ];
+      } else {
+        queryFilter.department = { $in: allowedDepts };
+      }
     }
 
     const resultMap = new Map();
@@ -102,15 +113,23 @@ class KeywordSearchService {
       // Fall through to safe regex fallback (e.g., if text index unavailable)
     }
 
-    // 2. Safe escaped regex fallback (essential for short acronyms like AI, ML, CS, IT, or partial $text misses)
-    if (terms.length > 0 && resultMap.size < limit) {
-      const regexList = terms.map((t) => new RegExp(`\\b${escapeRegex(t)}\\b`, 'i'));
+    // 2. Safe escaped regex scoring (ensures exact tokens/short acronyms & phrases combine with $text relevance)
+    if (terms.length > 0) {
+      const regexList = terms.map((t) => {
+        const stem = t.length > 4 && t.endsWith('s') ? t.slice(0, -1) : t;
+        return new RegExp(`\\b${escapeRegex(stem)}s?\\b`, 'i');
+      });
+      const regexQueryFilter = { ...queryFilter };
+      const textOrClause = [{ text: { $in: regexList } }, { heading: { $in: regexList } }];
+      if (regexQueryFilter.$or) {
+        regexQueryFilter.$and = [{ $or: regexQueryFilter.$or }, { $or: textOrClause }];
+        delete regexQueryFilter.$or;
+      } else {
+        regexQueryFilter.$or = textOrClause;
+      }
 
-      const chunks = await DocumentChunk.find({
-        ...queryFilter,
-        $or: [{ text: { $in: regexList } }, { heading: { $in: regexList } }],
-      })
-        .limit(limit * 3)
+      const chunks = await DocumentChunk.find(regexQueryFilter)
+        .limit(limit * 6)
         .populate('document', 'title originalFilename status activeIngestionRunId')
         .populate('knowledgeBase', 'name slug status')
         .lean();
@@ -132,11 +151,13 @@ class KeywordSearchService {
 
         const id = chunk._id.toString();
         const combined = `${chunk.text || ''} ${chunk.heading || ''}`.toLowerCase();
+        const combinedClean = combined.replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ');
 
         let matchedTerms = 0;
         let totalHits = 0;
         for (const term of terms) {
-          const regex = new RegExp(`\\b${escapeRegex(term)}\\b`, 'gi');
+          const stem = term.length > 4 && term.endsWith('s') ? term.slice(0, -1) : term;
+          const regex = new RegExp(`\\b${escapeRegex(stem)}s?\\b`, 'gi');
           const matches = combined.match(regex);
           if (matches && matches.length > 0) {
             matchedTerms += 1;
@@ -146,9 +167,18 @@ class KeywordSearchService {
 
         if (matchedTerms === 0) continue;
 
+        let bigramMatches = 0;
+        for (let i = 0; i < terms.length - 1; i++) {
+          const bigram = `${terms[i]} ${terms[i + 1]}`;
+          if (combinedClean.includes(bigram)) {
+            bigramMatches += 1;
+          }
+        }
+        const phraseBoost = terms.length > 1 && bigramMatches > 0 ? Math.min((bigramMatches / (terms.length - 1)) * 0.25, 0.25) : 0;
+
         const coverage = matchedTerms / terms.length;
         const density = totalHits / (terms.length * 2);
-        const regexScore = Math.min(0.7 * coverage + 0.3 * Math.min(density, 1), 1);
+        const regexScore = Math.min(0.7 * coverage + 0.3 * Math.min(density, 1) + phraseBoost, 1);
 
         if (resultMap.has(id)) {
           const existing = resultMap.get(id);

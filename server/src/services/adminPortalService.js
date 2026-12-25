@@ -5,6 +5,9 @@ const KnowledgeBase = require('../models/KnowledgeBase');
 const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
 const auditService = require('./auditService');
+const contentQualityService = require('./contentQualityService');
+const contentExtractionService = require('./contentExtractionService');
+const portalSearchService = require('./portalSearchService');
 
 const EDITABLE_PORTAL_FIELDS = [
   'section',
@@ -18,6 +21,10 @@ const EDITABLE_PORTAL_FIELDS = [
   'metadata',
   'knowledgeBase',
   'document',
+  'sourceDocument',
+  'sourceExcerpt',
+  'extractionWarnings',
+  'verificationNotes',
 ];
 
 function escapeRegex(str) {
@@ -144,6 +151,8 @@ class AdminPortalService {
     if (status === 'PENDING_REVISION') {
       filter.status = 'PUBLISHED';
       filter.pendingRevision = { $ne: null };
+    } else if (status === 'EXTRACTED' || status === 'VERIFIED' || status === 'INCOMPLETE' || status === 'REJECTED') {
+      filter.verificationStatus = status;
     } else if (status && status !== 'All') {
       filter.status = status;
     }
@@ -161,10 +170,12 @@ class AdminPortalService {
       PortalEntry.find(filter)
         .populate('knowledgeBase', 'name slug department status')
         .populate('document', 'title status currentVersion originalFilename')
+        .populate('sourceDocument', 'title status currentVersion originalFilename')
         .populate('createdBy', 'name email')
         .populate('updatedBy', 'name email')
         .populate('reviewedBy', 'name email')
         .populate('publishedBy', 'name email')
+        .populate('verifiedBy', 'name email')
         .sort({ updatedAt: -1 })
         .skip(skip)
         .limit(safeLimit)
@@ -187,10 +198,12 @@ class AdminPortalService {
     const entry = await PortalEntry.findById(id)
       .populate('knowledgeBase', 'name slug department status')
       .populate('document', 'title status currentVersion originalFilename')
+      .populate('sourceDocument', 'title status currentVersion originalFilename')
       .populate('createdBy', 'name email')
       .populate('updatedBy', 'name email')
       .populate('reviewedBy', 'name email')
       .populate('publishedBy', 'name email')
+      .populate('verifiedBy', 'name email')
       .populate('archivedBy', 'name email');
 
     if (!entry) {
@@ -204,9 +217,37 @@ class AdminPortalService {
   async createPortalEntry(data, actor) {
     const payload = sanitizePortalPayload(data, { requireSectionAndTitle: true });
 
+    if (!data.allowDuplicate) {
+      const existingSameSection = await PortalEntry.find({
+        section: payload.section,
+        status: { $ne: 'ARCHIVED' },
+      })
+        .select('_id title section summary content metadata status')
+        .lean();
+
+      const dupCheck = contentQualityService.detectDuplicate(payload, existingSameSection);
+      if (dupCheck.isDuplicate) {
+        const err = new Error(`Potential duplicate portal entry: ${dupCheck.reason}`);
+        err.statusCode = 409;
+        err.code = 'DUPLICATE_ENTRY';
+        err.matchedEntry = dupCheck.matchedEntry;
+        throw err;
+      }
+    }
+
+    const quality = contentQualityService.assessSectionQuality(payload);
+    const mergedWarnings = Array.from(
+      new Set([...(Array.isArray(payload.extractionWarnings) ? payload.extractionWarnings : []), ...quality.warnings])
+    );
+
+    const initialVerification =
+      data.verificationStatus === 'INCOMPLETE' ? 'INCOMPLETE' : 'EXTRACTED';
+
     const entry = await PortalEntry.create({
       ...payload,
+      extractionWarnings: mergedWarnings,
       status: 'DRAFT', // Never trust client-supplied publishing state on creation
+      verificationStatus: initialVerification,
       revision: 1,
       pendingRevision: null,
       createdBy: actor?._id || null,
@@ -221,7 +262,58 @@ class AdminPortalService {
       fromStatus: null,
       toStatus: 'DRAFT',
       actor,
-      details: { section: entry.section, category: entry.category },
+      details: { section: entry.section, category: entry.category, verificationStatus: initialVerification },
+    });
+
+    return entry;
+  }
+
+  async verifyPortalEntry(id, { verificationStatus, verificationNotes = '' }, actor) {
+    if (!['EXTRACTED', 'VERIFIED', 'INCOMPLETE', 'REJECTED'].includes(verificationStatus)) {
+      const err = new Error('Invalid verificationStatus');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const entry = await PortalEntry.findById(id);
+    if (!entry) {
+      const err = new Error('Portal entry not found');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const prevVer = entry.verificationStatus || 'EXTRACTED';
+    entry.verificationStatus = verificationStatus;
+    entry.verificationNotes = String(verificationNotes || '').trim();
+    entry.verifiedBy = actor?._id || null;
+    entry.verifiedAt = new Date();
+    entry.updatedBy = actor?._id || null;
+
+    if (verificationStatus === 'REJECTED' && entry.status === 'PUBLISHED') {
+      entry.status = 'DRAFT';
+      entry.publishedAt = null;
+      entry.publishedBy = null;
+    }
+
+    await entry.save();
+    portalSearchService.invalidateCache();
+
+    await auditService.logAction({
+      entityType: 'PortalEntry',
+      entityId: entry._id,
+      entityTitle: entry.title,
+      action:
+        verificationStatus === 'VERIFIED'
+          ? 'VERIFIED'
+          : verificationStatus === 'INCOMPLETE'
+          ? 'FLAGGED_INCOMPLETE'
+          : verificationStatus === 'REJECTED'
+          ? 'REJECTED'
+          : 'VERIFICATION_RESET',
+      fromStatus: prevVer,
+      toStatus: verificationStatus,
+      actor,
+      details: { verificationNotes: entry.verificationNotes },
     });
 
     return entry;
@@ -381,6 +473,18 @@ class AdminPortalService {
       throw err;
     }
 
+    if (entry.verificationStatus === 'REJECTED') {
+      const err = new Error('Rejected entries cannot be published');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (entry.verificationStatus === 'INCOMPLETE') {
+      const err = new Error('Incomplete entries must be completed and verified before publishing');
+      err.statusCode = 400;
+      throw err;
+    }
+
     if (entry.status === 'PUBLISHED' && entry.pendingRevision) {
       const rev = entry.pendingRevision;
       for (const field of EDITABLE_PORTAL_FIELDS) {
@@ -390,6 +494,11 @@ class AdminPortalService {
       }
       entry.pendingRevision = null;
       entry.revision = (entry.revision || 1) + 1;
+      entry.verificationStatus = 'VERIFIED';
+      if (!entry.verifiedAt) {
+        entry.verifiedBy = actor?._id || null;
+        entry.verifiedAt = new Date();
+      }
       entry.publishedBy = actor?._id || null;
       entry.publishedAt = new Date();
       if (!entry.reviewedAt) {
@@ -397,6 +506,7 @@ class AdminPortalService {
         entry.reviewedAt = new Date();
       }
       await entry.save();
+      portalSearchService.invalidateCache();
 
       await auditService.logAction({
         entityType: 'PortalEntry',
@@ -413,6 +523,11 @@ class AdminPortalService {
 
     const prevStatus = entry.status;
     entry.status = 'PUBLISHED';
+    entry.verificationStatus = 'VERIFIED';
+    if (!entry.verifiedAt) {
+      entry.verifiedBy = actor?._id || null;
+      entry.verifiedAt = new Date();
+    }
     if (!entry.reviewedAt) {
       entry.reviewedBy = actor?._id || null;
       entry.reviewedAt = new Date();
@@ -420,6 +535,7 @@ class AdminPortalService {
     entry.publishedBy = actor?._id || null;
     entry.publishedAt = new Date();
     await entry.save();
+    portalSearchService.invalidateCache();
 
     await auditService.logAction({
       entityType: 'PortalEntry',
@@ -454,6 +570,7 @@ class AdminPortalService {
     entry.publishedAt = null;
     entry.publishedBy = null;
     await entry.save();
+    portalSearchService.invalidateCache();
 
     await auditService.logAction({
       entityType: 'PortalEntry',
@@ -482,6 +599,7 @@ class AdminPortalService {
     entry.archivedBy = actor?._id || null;
     entry.archivedAt = new Date();
     await entry.save();
+    portalSearchService.invalidateCache();
 
     await auditService.logAction({
       entityType: 'PortalEntry',
@@ -515,6 +633,7 @@ class AdminPortalService {
     entry.publishedBy = null;
     entry.updatedBy = actor?._id || null;
     await entry.save();
+    portalSearchService.invalidateCache();
 
     await auditService.logAction({
       entityType: 'PortalEntry',
@@ -527,6 +646,115 @@ class AdminPortalService {
     });
 
     return entry;
+  }
+
+  async extractDraftsFromDocument(documentId, actor, { skipDuplicates = true } = {}) {
+    const extraction = await contentExtractionService.extractFromDocument(documentId);
+    const existingAll = await PortalEntry.find({ status: { $ne: 'ARCHIVED' } })
+      .select('_id title section summary content metadata status')
+      .lean();
+
+    const createdEntries = [];
+    const skippedDuplicates = [];
+
+    for (const candidate of extraction.candidates) {
+      const dup = contentQualityService.detectDuplicate(candidate, existingAll);
+      if (dup.isDuplicate && skipDuplicates) {
+        skippedDuplicates.push({
+          title: candidate.title,
+          section: candidate.section,
+          reason: dup.reason,
+          matchedEntryId: dup.matchedEntry._id,
+        });
+        continue;
+      }
+
+      const created = await this.createPortalEntry(
+        {
+          ...candidate,
+          document: extraction.document._id,
+          knowledgeBase: extraction.document.knowledgeBase || null,
+          allowDuplicate: true,
+        },
+        actor
+      );
+      createdEntries.push(created);
+      existingAll.push(created);
+    }
+
+    return {
+      documentId: extraction.document._id,
+      documentTitle: extraction.document.title,
+      totalExtracted: extraction.candidates.length,
+      createdCount: createdEntries.length,
+      skippedDuplicates,
+      createdEntries,
+    };
+  }
+
+  async getContentCompleteness() {
+    const [docs, entries] = await Promise.all([
+      Document.find().select('title originalFilename status department section chunkCount storageLocation processingError updatedAt').lean(),
+      PortalEntry.find().select('section status verificationStatus extractionWarnings sourceDocument title').lean(),
+    ]);
+
+    const sectionStats = PORTAL_SECTIONS.map((sec) => {
+      const secEntries = entries.filter((e) => e.section === sec);
+      const publishedVerified = secEntries.filter((e) => e.status === 'PUBLISHED' && e.verificationStatus !== 'REJECTED').length;
+      const draftCount = secEntries.filter((e) => e.status === 'DRAFT').length;
+      const inReviewCount = secEntries.filter((e) => e.status === 'IN_REVIEW').length;
+      const incompleteCount = secEntries.filter((e) => e.verificationStatus === 'INCOMPLETE').length;
+      const rejectedCount = secEntries.filter((e) => e.verificationStatus === 'REJECTED').length;
+      const archivedCount = secEntries.filter((e) => e.status === 'ARCHIVED').length;
+
+      let readiness = 'NEEDS_OFFICIAL_INFO';
+      if (publishedVerified > 0) readiness = 'VERIFIED_PUBLISHED';
+      else if (draftCount > 0 || inReviewCount > 0) readiness = 'AWAITING_VERIFICATION';
+
+      return {
+        section: sec,
+        verifiedPublishedCount: publishedVerified,
+        draftCount,
+        inReviewCount,
+        incompleteCount,
+        rejectedCount,
+        archivedCount,
+        readiness,
+      };
+    });
+
+    const documentInventory = docs.map((d) => ({
+      _id: d._id,
+      title: d.title,
+      originalFilename: d.originalFilename,
+      status: d.status,
+      department: d.department,
+      section: d.section || '',
+      chunkCount: d.chunkCount || 0,
+      hasProcessingError: Boolean(d.processingError),
+      storageMode: String(d.storageLocation || '').startsWith('supabase://') ? 'supabase' : 'ephemeral_legacy',
+      extractedEntryCount: entries.filter((e) => String(e.sourceDocument || '') === String(d._id)).length,
+    }));
+
+    return {
+      documents: {
+        total: docs.length,
+        processed: docs.filter((d) => ['READY', 'IN_REVIEW', 'PUBLISHED'].includes(d.status)).length,
+        published: docs.filter((d) => d.status === 'PUBLISHED').length,
+        failed: docs.filter((d) => d.status === 'FAILED').length,
+      },
+      entries: {
+        total: entries.length,
+        drafts: entries.filter((e) => e.status === 'DRAFT').length,
+        awaitingReview: entries.filter((e) => e.status === 'IN_REVIEW').length,
+        verified: entries.filter((e) => e.verificationStatus === 'VERIFIED').length,
+        incomplete: entries.filter((e) => e.verificationStatus === 'INCOMPLETE').length,
+        rejected: entries.filter((e) => e.verificationStatus === 'REJECTED').length,
+        published: entries.filter((e) => e.status === 'PUBLISHED').length,
+      },
+      sections: sectionStats,
+      documentInventory,
+    };
   }
 }
 

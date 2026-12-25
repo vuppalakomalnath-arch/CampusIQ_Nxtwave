@@ -18,14 +18,18 @@ class RetrievalService {
       allowedKBQuery._id = { $in: options.knowledgeBaseIds };
     }
 
-    const accessibleKBs = await KnowledgeBase.find(allowedKBQuery).select('_id name department');
+    const accessibleKBs = await KnowledgeBase.find(allowedKBQuery).select('_id name department type');
     const accessibleKBIds = accessibleKBs.map((kb) => kb._id);
+    const globalKnowledgeBaseIds = accessibleKBs
+      .filter((kb) => kb.type === 'global')
+      .map((kb) => kb._id);
 
     const allowedDocumentStatuses =
       user?.role === 'admin' ? ['READY', 'IN_REVIEW', 'PUBLISHED'] : ['PUBLISHED'];
 
     const filter = {
       knowledgeBaseIds: accessibleKBIds,
+      globalKnowledgeBaseIds,
       department: options.department || 'All',
       userRole: user?.role || 'student',
       allowedDocumentStatuses,
@@ -34,7 +38,7 @@ class RetrievalService {
     // 2. Search both authorized DocumentChunks (when KBs exist) and PUBLISHED PortalEntry items
     const [searchResult, portalCandidates] = await Promise.all([
       accessibleKBIds.length > 0
-        ? hybridSearchService.search(query, filter, options.candidateLimit || 12)
+        ? hybridSearchService.search(query, filter, options.candidateLimit || 24)
         : Promise.resolve({
             candidates: [],
             retrievedCandidateCount: 0,
@@ -84,7 +88,8 @@ class RetrievalService {
     const selectedChunks = rerankerService.rerank(
       query,
       combinedCandidates,
-      options.topK || env.MAX_RETRIEVED_CHUNKS
+      options.topK || env.MAX_RETRIEVED_CHUNKS,
+      { preferredDepartment: options.department || 'All' }
     );
     const rerankLatencyMs = Date.now() - rerankStart;
 

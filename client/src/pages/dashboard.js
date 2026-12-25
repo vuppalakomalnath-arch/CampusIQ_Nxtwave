@@ -25,7 +25,10 @@ import {
   AlertCircle,
   Loader2,
   ExternalLink,
+  Search,
+  X,
 } from 'lucide-react';
+import { PORTAL_SECTION_CONFIG, PORTAL_SECTION_LIST } from '../utils/portalSectionsConfig';
 
 export default function Dashboard() {
   const router = useRouter();
@@ -35,6 +38,10 @@ export default function Dashboard() {
   const [portalData, setPortalData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchSection, setSearchSection] = useState('All');
+  const [searchResults, setSearchResults] = useState(null);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     loadConversations();
@@ -58,6 +65,27 @@ export default function Dashboard() {
     router.push('/chat');
   };
 
+  const handleGlobalSearch = async (e) => {
+    e.preventDefault();
+    if (!searchQuery.trim() && searchSection === 'All') {
+      setSearchResults(null);
+      return;
+    }
+    setSearching(true);
+    try {
+      const params = new URLSearchParams();
+      if (searchQuery.trim()) params.append('q', searchQuery.trim());
+      if (searchSection !== 'All') params.append('section', searchSection);
+      params.append('limit', '12');
+      const res = await api.get(`/portal/search?${params.toString()}`);
+      setSearchResults(res.data.data?.items || []);
+    } catch (err) {
+      setSearchResults([]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
   const portalShortcuts = [
     { label: 'College Overview', href: '/portal/overview', icon: Building2, desc: 'Vision, mission & campus profile' },
     { label: 'Departments', href: '/portal/departments', icon: GraduationCap, desc: 'Academic programs & labs' },
@@ -75,7 +103,9 @@ export default function Dashboard() {
   const examNotifications = portalData?.examNotifications || [];
   const recentAnnouncements = portalData?.recentAnnouncements || [];
   const recentDocuments = portalData?.recentDocuments || [];
-  const isStaff = user?.role === 'admin' || user?.role === 'faculty';
+  const isStaff =
+    user?.role === 'admin' ||
+    (user?.role === 'faculty' && String(user?.department || '').trim().toLowerCase() === 'admissions');
 
   const quickStudentQuestions = [
     'What are the admission eligibility criteria and required documents?',
@@ -131,6 +161,95 @@ export default function Dashboard() {
               <span>{error}</span>
             </div>
           )}
+
+          {/* Global Verified College Search */}
+          <div className="glass-panel rounded-2xl p-5 space-y-4">
+            <form onSubmit={handleGlobalSearch} className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex-1 flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5">
+                <Search className="h-4 w-4 text-brand-400 shrink-0" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search verified college info (e.g. bus route, CSE intake, admissions, hostel, contact)..."
+                  className="w-full bg-transparent text-xs text-slate-100 placeholder-slate-500 outline-none"
+                />
+                {(searchQuery || searchResults !== null) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSearchSection('All');
+                      setSearchResults(null);
+                    }}
+                    className="text-slate-400 hover:text-white"
+                    title="Clear search"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <select
+                value={searchSection}
+                onChange={(e) => setSearchSection(e.target.value)}
+                className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200 outline-none"
+              >
+                <option value="All">All 9 Sections</option>
+                {PORTAL_SECTION_LIST.map((sec) => (
+                  <option key={sec.key} value={sec.key}>
+                    {sec.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={searching}
+                className="rounded-xl bg-brand-600 px-5 py-2 text-xs font-semibold text-white hover:bg-brand-500 transition disabled:opacity-50"
+              >
+                {searching ? 'Searching...' : 'Search Info'}
+              </button>
+            </form>
+
+            {searchResults !== null && (
+              <div className="space-y-2.5 pt-2 border-t border-slate-800/80">
+                <p className="text-[11px] font-semibold text-slate-400">
+                  {searchResults.length} verified published result(s)
+                </p>
+                {searchResults.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-800 p-4 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                    <span>No published portal entries matched your search yet.</span>
+                    {searchQuery.trim() && (
+                      <Link
+                        href={`/chat?q=${encodeURIComponent(searchQuery.trim())}`}
+                        className="text-brand-400 font-semibold hover:underline"
+                      >
+                        Ask CampusIQ AI instead →
+                      </Link>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {searchResults.map((item) => (
+                      <Link
+                        key={item._id}
+                        href={`/portal/${item.section}`}
+                        className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 hover:bg-slate-800/80 transition block"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="rounded-full bg-brand-500/15 px-2 py-0.5 text-[10px] font-bold text-brand-300">
+                            {PORTAL_SECTION_CONFIG[item.section]?.label || item.section}
+                          </span>
+                          <span className="text-[10px] text-slate-400">{item.department || 'General'}</span>
+                        </div>
+                        <p className="text-xs font-semibold text-white line-clamp-1">{item.title}</p>
+                        <p className="text-[11px] text-slate-400 line-clamp-2 mt-0.5">{item.summary || item.content}</p>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* College Information Overview Metrics */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

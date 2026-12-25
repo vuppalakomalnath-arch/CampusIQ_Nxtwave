@@ -38,7 +38,8 @@ To support the full **AI-Powered College Student Information Portal**, the exist
 - **Role-Based Access:** Strictly `admin` for uploads, portal CMS authoring, review approvals, publishing, archival/restoration, user provisioning, analytics, and audit logs (`faculty` retains read-only metadata/file access inside `KnowledgeBase.allowedRoles`).
 - **Capabilities Implemented (Phase 4):**
   - Upload & tag official documents in private Supabase Storage (`campusiq-documents`), inline protected staff preview, reprocessing, and archive restoration.
-  - Structured Portal CMS (`/admin/portal`) across all 9 portal sections backed by `PortalEntry` with non-destructive `pendingRevision` editing on published items.
+  - Structured Portal CMS (`/admin/portal`) across all 9 portal sections backed by `PortalEntry` with non-destructive `pendingRevision` editing on published items, duplicate detection (`contentQualityService.js`), and verification state enforcement (`EXTRACTED` / `VERIFIED` / `INCOMPLETE` / `REJECTED`) with side-by-side `sourceExcerpt` review.
+  - Deterministic draft extraction (`POST /api/admin/documents/:id/extract` via `contentExtractionService.js`) and 9-section content readiness inventory (`GET /api/admin/completeness`).
   - Dedicated Review Queue (`/admin/review`), Governance Audit Log (`/admin/audit-logs` backed by `AuditLog`), and User Provisioning (`/admin/users`).
   - Knowledge Gap Analytics (`/admin/analytics`) & System Health (`/admin/settings`).
 
@@ -46,8 +47,9 @@ To support the full **AI-Powered College Student Information Portal**, the exist
 - **Implemented Models:** `User`, `KnowledgeBase`, `Document`, `DocumentVersion`, `DocumentChunk`, `PortalEntry`, `AuditLog`, `ProcessingJob`, `Conversation`, `Message`, `Feedback`, `QueryAnalytics`.
 - **Governance & Retrieval Integration:**
   - `Document` lifecycle: `UPLOADED` → `PROCESSING` → `READY` → `IN_REVIEW` → `PUBLISHED` → `ARCHIVED`.
-  - `PortalEntry` lifecycle: `DRAFT` → `IN_REVIEW` → `PUBLISHED` → `ARCHIVED` (with `pendingRevision` isolation for live published items).
-  - `portalSearchService.js` integrates `PUBLISHED` `PortalEntry` records into hybrid RAG retrieval alongside `PUBLISHED` `DocumentChunk` records.
+  - `PortalEntry` lifecycle: `DRAFT` → `IN_REVIEW` → `PUBLISHED` → `ARCHIVED` (with `pendingRevision` isolation for live published items and verification gate blocking `INCOMPLETE`/`REJECTED` from publication).
+  - `portalSearchService.js` integrates `PUBLISHED` (and verified) `PortalEntry` records into hybrid RAG retrieval alongside `PUBLISHED` `DocumentChunk` records with versioned cache invalidation across both `adminPortalService.js` and `documentService.js`, while `rerankerService.js` deduplicates overlapping curated entries vs raw chunks.
+  - Global student discovery (`GET /api/portal/search`) searches published entries across all 9 sections while filtering out drafts, incomplete/rejected items, and internal document references.
   - `storageService.js` enforces private authenticated document streaming via `GET /api/documents/:id/file` backed by Supabase Storage or local disk.
 
 ### D. Hardened AI & RAG Pipeline (`server/src/rag/*` & `server/src/ai/*`)

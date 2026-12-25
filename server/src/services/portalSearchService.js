@@ -19,6 +19,16 @@ function formatMetadataLines(metadata = {}) {
 }
 
 class PortalSearchService {
+  constructor() {
+    this.contentVersion = 1;
+    this.cache = new Map();
+  }
+
+  invalidateCache() {
+    this.contentVersion += 1;
+    this.cache.clear();
+  }
+
   async searchPublishedEntries(query, user = null, { department = 'All', limit = 6, forceQuery = false } = {}) {
     if (!query || typeof query !== 'string') return [];
 
@@ -31,16 +41,24 @@ class PortalSearchService {
     if (terms.length === 0) return [];
 
     const role = user?.role || 'student';
-    const filter = { status: 'PUBLISHED' };
+    const cacheKey = `${this.contentVersion}:${role}:${department}:${limit}:${terms.join('|')}`;
+    if (this.cache.has(cacheKey)) {
+      return this.cache.get(cacheKey);
+    }
+
+    const filter = {
+      status: 'PUBLISHED',
+      verificationStatus: { $nin: ['REJECTED', 'INCOMPLETE'] },
+    };
     if (role !== 'admin') {
       filter.allowedRoles = role;
     }
     if (department && department !== 'All') {
-      filter.department = department;
+      filter.department = { $in: Array.from(new Set([department, 'General', 'All'])) };
     }
 
     const entries = await PortalEntry.find(filter)
-      .select('section category title summary content department priority metadata publishedAt updatedAt')
+      .select('section category title summary content department priority metadata sourceDocument publishedAt updatedAt')
       .sort({ priority: -1, publishedAt: -1 })
       .limit(100)
       .lean();
@@ -112,7 +130,12 @@ class PortalSearchService {
       });
     }
 
-    return scored.sort((a, b) => b.relevanceScore - a.relevanceScore).slice(0, limit);
+    const ranked = scored.sort((a, b) => b.relevanceScore - a.relevanceScore).slice(0, limit);
+    if (this.cache.size >= 200) {
+      this.cache.clear();
+    }
+    this.cache.set(cacheKey, ranked);
+    return ranked;
   }
 }
 

@@ -4,11 +4,12 @@ const Feedback = require('../models/Feedback');
 const ragPipeline = require('../rag/ragPipeline');
 const citationValidator = require('../rag/citationValidator');
 const languageService = require('./languageService');
+const { canAccessAllOriginalSources } = require('../utils/sourceAccess');
 
 function sanitizeMessageForUser(msg, user) {
   if (!msg) return msg;
   const obj = typeof msg.toObject === 'function' ? msg.toObject() : { ...msg };
-  if (user?.role === 'student' && obj.role === 'assistant') {
+  if (!canAccessAllOriginalSources(user) && obj.role === 'assistant') {
     return {
       _id: obj._id,
       conversation: obj.conversation,

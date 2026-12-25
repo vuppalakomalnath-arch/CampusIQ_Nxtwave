@@ -16,6 +16,9 @@ import {
   RotateCcw,
   RefreshCw,
   AlertCircle,
+  AlertTriangle,
+  ShieldCheck,
+  FileSearch,
   X,
   Loader2,
   Clock,
@@ -28,6 +31,13 @@ const STATUS_BADGES = {
   ARCHIVED: 'bg-slate-900 text-slate-500 border border-slate-800',
 };
 
+const VERIFICATION_BADGES = {
+  EXTRACTED: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30',
+  VERIFIED: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+  INCOMPLETE: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+  REJECTED: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+};
+
 export default function AdminPortalCMSPage() {
   const router = useRouter();
   const [entries, setEntries] = useState([]);
@@ -38,7 +48,9 @@ export default function AdminPortalCMSPage() {
 
   const [sectionFilter, setSectionFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [verificationFilter, setVerificationFilter] = useState('All');
   const [search, setSearch] = useState('');
+  const [verificationNotesInput, setVerificationNotesInput] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
@@ -64,6 +76,7 @@ export default function AdminPortalCMSPage() {
       const params = new URLSearchParams();
       if (sectionFilter !== 'All') params.append('section', sectionFilter);
       if (statusFilter !== 'All') params.append('status', statusFilter);
+      if (verificationFilter !== 'All') params.append('verificationStatus', verificationFilter);
       if (search.trim()) params.append('search', search.trim());
 
       const [entriesRes, docsRes] = await Promise.all([
@@ -81,13 +94,17 @@ export default function AdminPortalCMSPage() {
 
   useEffect(() => {
     fetchEntries();
-  }, [sectionFilter, statusFilter]);
+  }, [sectionFilter, statusFilter, verificationFilter]);
 
   useEffect(() => {
-    if (router.isReady && router.query.new === '1') {
+    if (!router.isReady) return;
+    if (router.query.section && PORTAL_SECTION_CONFIG[router.query.section]) {
+      setSectionFilter(router.query.section);
+    }
+    if (router.query.new === '1') {
       openCreateModal();
     }
-  }, [router.isReady, router.query.new]);
+  }, [router.isReady, router.query.new, router.query.section]);
 
   const openCreateModal = () => {
     const defaultSection = sectionFilter !== 'All' ? sectionFilter : 'circulars';
@@ -111,6 +128,7 @@ export default function AdminPortalCMSPage() {
   const openEditModal = (entry) => {
     const source = entry.status === 'PUBLISHED' && entry.pendingRevision ? { ...entry, ...entry.pendingRevision } : entry;
     setEditingEntry(entry);
+    setVerificationNotesInput(entry.verificationNotes || '');
     setPreviewMode(false);
     setFormState({
       section: source.section || 'circulars',
@@ -186,6 +204,23 @@ export default function AdminPortalCMSPage() {
       await fetchEntries();
     } catch (err) {
       setError(err.response?.data?.message || `Action ${action} failed.`);
+    }
+  };
+
+  const handleVerify = async (id, verificationStatus, notes = '') => {
+    setError('');
+    try {
+      const res = await api.post(`/admin/portal-entries/${id}/verify`, {
+        verificationStatus,
+        verificationNotes: notes,
+      });
+      setFeedbackMsg(res.data.message || `Verification updated to ${verificationStatus}.`);
+      if (editingEntry && editingEntry._id === id) {
+        setEditingEntry(res.data.data);
+      }
+      await fetchEntries();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Verification update failed.');
     }
   };
 
@@ -274,6 +309,18 @@ export default function AdminPortalCMSPage() {
                 <option value="ARCHIVED">Archived</option>
               </select>
 
+              <select
+                value={verificationFilter}
+                onChange={(e) => setVerificationFilter(e.target.value)}
+                className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200 outline-none cursor-pointer"
+              >
+                <option value="All">All Verification</option>
+                <option value="EXTRACTED">Extracted (Needs Review)</option>
+                <option value="VERIFIED">Verified</option>
+                <option value="INCOMPLETE">Incomplete</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+
               <button
                 type="button"
                 onClick={fetchEntries}
@@ -294,7 +341,7 @@ export default function AdminPortalCMSPage() {
                     <th className="px-5 py-3.5">Title & Summary</th>
                     <th className="px-5 py-3.5">Section</th>
                     <th className="px-5 py-3.5">Department</th>
-                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5">Lifecycle & Verification</th>
                     <th className="px-5 py-3.5 text-right">Governance Actions</th>
                   </tr>
                 </thead>
@@ -337,9 +384,15 @@ export default function AdminPortalCMSPage() {
                           <td className="px-5 py-3.5 text-slate-400">{entry.department || 'General'}</td>
 
                           <td className="px-5 py-3.5">
-                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${STATUS_BADGES[entry.status] || STATUS_BADGES.DRAFT}`}>
-                              {entry.status} (r{entry.revision || 1})
-                            </span>
+                            <div className="flex flex-col items-start gap-1">
+                              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${STATUS_BADGES[entry.status] || STATUS_BADGES.DRAFT}`}>
+                                {entry.status} (r{entry.revision || 1})
+                              </span>
+                              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${VERIFICATION_BADGES[entry.verificationStatus || 'EXTRACTED'] || VERIFICATION_BADGES.EXTRACTED}`}>
+                                {entry.verificationStatus === 'VERIFIED' ? <ShieldCheck className="h-2.5 w-2.5" /> : entry.extractionWarnings?.length > 0 ? <AlertTriangle className="h-2.5 w-2.5" /> : null}
+                                <span>{entry.verificationStatus || 'EXTRACTED'}</span>
+                              </span>
+                            </div>
                           </td>
 
                           <td className="px-5 py-3.5 text-right">
@@ -366,7 +419,7 @@ export default function AdminPortalCMSPage() {
                                 </button>
                               )}
 
-                              {(entry.status === 'DRAFT' || entry.status === 'IN_REVIEW' || hasRevision) && (
+                              {(entry.status === 'DRAFT' || entry.status === 'IN_REVIEW' || hasRevision) && entry.verificationStatus !== 'INCOMPLETE' && entry.verificationStatus !== 'REJECTED' && (
                                 <button
                                   type="button"
                                   onClick={() => handleAction(entry._id, 'publish')}
@@ -374,6 +427,17 @@ export default function AdminPortalCMSPage() {
                                 >
                                   <CheckCircle2 className="h-3 w-3" />
                                   <span>{hasRevision ? 'Approve Revision' : 'Publish'}</span>
+                                </button>
+                              )}
+
+                              {entry.status !== 'PUBLISHED' && entry.verificationStatus !== 'VERIFIED' && entry.verificationStatus !== 'REJECTED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerify(entry._id, 'VERIFIED', entry.verificationNotes || 'Approved by admin')}
+                                  className="rounded-lg bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-1 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/25 inline-flex items-center gap-1"
+                                >
+                                  <ShieldCheck className="h-3 w-3" />
+                                  <span>Verify</span>
                                 </button>
                               )}
 
@@ -448,6 +512,78 @@ export default function AdminPortalCMSPage() {
                     </button>
                   </div>
                 </div>
+
+                {editingEntry && (editingEntry.sourceExcerpt || (editingEntry.extractionWarnings && editingEntry.extractionWarnings.length > 0) || editingEntry.sourceDocument) && (
+                  <div className="rounded-xl border border-cyan-500/25 bg-slate-900/90 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+                        <FileSearch className="h-4 w-4" />
+                        <span>Source Traceability & Administrator Verification</span>
+                      </span>
+                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${VERIFICATION_BADGES[editingEntry.verificationStatus || 'EXTRACTED']}`}>
+                        {editingEntry.verificationStatus || 'EXTRACTED'}
+                      </span>
+                    </div>
+
+                    {editingEntry.extractionWarnings?.length > 0 && (
+                      <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-200 space-y-1">
+                        <p className="font-bold flex items-center gap-1">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          <span>Verification Warnings</span>
+                        </p>
+                        <ul className="list-disc pl-4 space-y-0.5">
+                          {editingEntry.extractionWarnings.map((w, idx) => (
+                            <li key={idx}>{w}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {editingEntry.sourceExcerpt && (
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                          Original Extracted Passage ({editingEntry.document?.title || 'Official Source Document'})
+                        </p>
+                        <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-[11px] text-slate-300 font-sans">
+                          {editingEntry.sourceExcerpt}
+                        </pre>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                      <input
+                        type="text"
+                        value={verificationNotesInput}
+                        onChange={(e) => setVerificationNotesInput(e.target.value)}
+                        placeholder="Verification note (e.g. Verified against official prospectus)"
+                        className="flex-1 rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleVerify(editingEntry._id, 'VERIFIED', verificationNotesInput)}
+                          className="rounded-lg bg-emerald-600/20 border border-emerald-500/30 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-600/30"
+                        >
+                          Mark Verified
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleVerify(editingEntry._id, 'INCOMPLETE', verificationNotesInput)}
+                          className="rounded-lg bg-amber-600/20 border border-amber-500/30 px-2.5 py-1.5 text-[10px] font-semibold text-amber-300 hover:bg-amber-600/30"
+                        >
+                          Flag Incomplete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleVerify(editingEntry._id, 'REJECTED', verificationNotesInput)}
+                          className="rounded-lg bg-rose-600/20 border border-rose-500/30 px-2.5 py-1.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-600/30"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {previewMode ? (
                   <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">

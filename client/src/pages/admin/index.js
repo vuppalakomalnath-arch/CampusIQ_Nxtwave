@@ -3,6 +3,7 @@ import Link from 'next/link';
 import ProtectedRoute from '../../components/ProtectedRoute/ProtectedRoute';
 import AppShell from '../../components/AppShell/AppShell';
 import api from '../../services/api';
+import { PORTAL_SECTION_CONFIG } from '../../utils/portalSectionsConfig';
 import {
   Shield,
   FileText,
@@ -21,10 +22,12 @@ import {
   History,
   PlusCircle,
   Loader2,
+  FileCheck2,
 } from 'lucide-react';
 
 export default function AdminDashboard() {
   const [cmsStats, setCmsStats] = useState(null);
+  const [completeness, setCompleteness] = useState(null);
   const [ragMetrics, setRagMetrics] = useState(null);
   const [unanswered, setUnanswered] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -35,12 +38,14 @@ export default function AdminDashboard() {
       setLoading(true);
       setError('');
       try {
-        const [dashboardRes, overviewRes, unansweredRes] = await Promise.all([
+        const [dashboardRes, completenessRes, overviewRes, unansweredRes] = await Promise.all([
           api.get('/admin/dashboard'),
+          api.get('/admin/completeness'),
           api.get('/analytics/overview'),
           api.get('/analytics/unanswered?limit=5'),
         ]);
         setCmsStats(dashboardRes.data.data);
+        setCompleteness(completenessRes.data.data);
         setRagMetrics(overviewRes.data.data);
         setUnanswered(unansweredRes.data.data || []);
       } catch (err) {
@@ -141,16 +146,16 @@ export default function AdminDashboard() {
 
           {/* Portal CMS, Users & RAG Metrics */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="glass-panel rounded-2xl p-5">
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="text-xs font-semibold uppercase tracking-wider">Portal Entries</span>
-                <FolderKanban className="h-4 w-4 text-brand-400" />
+              <div className="glass-panel rounded-2xl p-5">
+                <div className="flex items-center justify-between text-slate-400">
+                  <span className="text-xs font-semibold uppercase tracking-wider">Portal Entries</span>
+                  <FolderKanban className="h-4 w-4 text-brand-400" />
+                </div>
+                <p className="mt-3 text-3xl font-extrabold text-white">{loading ? '—' : portal.total || 0}</p>
+                <span className="mt-1 block text-[11px] text-emerald-400 font-medium">
+                  {portal.published || 0} published • {portal.draft || 0} drafts • {completeness?.entries?.incomplete || 0} incomplete
+                </span>
               </div>
-              <p className="mt-3 text-3xl font-extrabold text-white">{loading ? '—' : portal.total || 0}</p>
-              <span className="mt-1 block text-[11px] text-emerald-400 font-medium">
-                {portal.published || 0} published • {portal.draft || 0} drafts • {portal.archived || 0} archived
-              </span>
-            </div>
 
             <div className="glass-panel rounded-2xl p-5">
               <div className="flex items-center justify-between text-slate-400">
@@ -217,6 +222,110 @@ export default function AdminDashboard() {
               ))}
             </div>
           </div>
+
+          {/* Content Completeness & Verification Readiness */}
+          {completeness && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="glass-panel rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <span>9-Section Portal Content Readiness</span>
+                  </h3>
+                  <Link href="/admin/portal" className="text-xs text-brand-400 hover:underline">
+                    Open CMS
+                  </Link>
+                </div>
+
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  <span className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 text-emerald-300">
+                    Verified: {completeness.entries?.verified || 0}
+                  </span>
+                  <span className="rounded-lg bg-cyan-500/10 border border-cyan-500/20 px-2.5 py-1 text-cyan-300">
+                    Drafts: {completeness.entries?.drafts || 0}
+                  </span>
+                  <span className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 text-amber-300">
+                    Incomplete: {completeness.entries?.incomplete || 0}
+                  </span>
+                  <span className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 text-rose-300">
+                    Rejected: {completeness.entries?.rejected || 0}
+                  </span>
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  {(completeness.sections || []).map((sec) => {
+                    const label = PORTAL_SECTION_CONFIG[sec.section]?.label || sec.section;
+                    const badgeStyle =
+                      sec.readiness === 'VERIFIED_PUBLISHED'
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        : sec.readiness === 'AWAITING_VERIFICATION'
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        : 'bg-slate-800 text-slate-400 border-slate-700';
+                    const badgeText =
+                      sec.readiness === 'VERIFIED_PUBLISHED'
+                        ? 'Verified & Published'
+                        : sec.readiness === 'AWAITING_VERIFICATION'
+                        ? 'Awaiting Verification'
+                        : 'Needs Official Info';
+
+                    return (
+                      <Link
+                        key={sec.section}
+                        href={`/admin/portal?section=${sec.section}`}
+                        className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 hover:bg-slate-800/80 transition"
+                      >
+                        <p className="text-xs font-semibold text-white truncate">{label}</p>
+                        <span className={`mt-1.5 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeStyle}`}>
+                          {badgeText}
+                        </span>
+                        <p className="mt-1.5 text-[10px] text-slate-400">
+                          {sec.verifiedPublishedCount} live • {sec.draftCount + sec.inReviewCount} pending
+                        </p>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="glass-panel rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                    <FileCheck2 className="h-4 w-4 text-cyan-400" />
+                    <span>Official Document Inventory</span>
+                  </h3>
+                  <Link href="/admin/documents" className="text-xs text-brand-400 hover:underline">
+                    Manage Documents
+                  </Link>
+                </div>
+
+                {(completeness.documentInventory || []).length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
+                    No official documents uploaded yet.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                    {completeness.documentInventory.map((doc) => (
+                      <Link
+                        key={doc._id}
+                        href={`/admin/documents/${doc._id}`}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs hover:bg-slate-800 transition"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-100 truncate">{doc.title}</p>
+                          <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                            {doc.chunkCount} chunks • {doc.extractedEntryCount} CMS drafts • Storage: {doc.storageMode}
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-semibold text-cyan-300 shrink-0">
+                          {doc.status}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Dual Panel: Recent Publishing Activity & Unanswered Queries */}
           <div className="grid gap-6 lg:grid-cols-2">

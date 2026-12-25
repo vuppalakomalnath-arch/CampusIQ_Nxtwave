@@ -37,7 +37,9 @@ export default function AppShell({ children }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isAdmin = user?.role === 'admin';
-  const isStaff = user?.role === 'admin' || user?.role === 'faculty';
+  const canAccessOriginalSources =
+    user?.role === 'admin' ||
+    (user?.role === 'faculty' && String(user?.department || '').trim().toLowerCase() === 'admissions');
 
   const handleLogout = () => {
     logout();
@@ -47,7 +49,7 @@ export default function AppShell({ children }) {
   const navItems = [
     { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     { label: 'AI Assistant', href: '/chat', icon: MessageSquare },
-    ...(isStaff ? [{ label: 'Knowledge Bases', href: '/knowledge-bases', icon: BookOpen }] : []),
+    ...(canAccessOriginalSources ? [{ label: 'Knowledge Bases', href: '/knowledge-bases', icon: BookOpen }] : []),
   ];
 
   const portalNavItems = [

@@ -53,9 +53,20 @@ const getPortalDocument = async (req, res, next) => {
   }
 };
 
+const searchPortal = async (req, res, next) => {
+  try {
+    if (!handleValidation(req, res)) return;
+    const data = await portalService.searchPublishedPortal(req.user, req.query);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getDashboardSummary,
   getSection,
+  searchPortal,
   listPortalDocuments,
   getPortalDocument,
 };

@@ -1,8 +1,8 @@
 # CampusIQ — Master Plan
 
-**Document Status:** Phase 0 (Recovery & Audit Complete)  
+**Document Status:** Phase 4 & 4.5 Complete (Ready for Phase 5 Testing & Hardening)  
 **Repository:** `https://github.com/vuppalakomalnath-arch/CampusIQ_Nxtwave.git`  
-**Branch:** `main` (`8ee0dde24f09869b6a1bba7ae9b75ac898d288f5`)  
+**Active Branch:** `phase-4-admin-cms` (branched from `753757f` -> checkpoint `680bd4a` + Phase 4.5 enrichment)  
 
 ---
 
@@ -46,8 +46,10 @@ CampusIQ is evolving from a general RAG-based college chatbot prototype into a c
 
 ## 4. Phased Execution Overview
 
-- **Phase 0 (Current — Complete):** Repository recovery, full-stack & AI/RAG audit, risk verification, and baseline documentation.
-- **Phase 1 (Immediate Next):** Security & Environment Hardening (lock down public registration role escalation, protect `/uploads`, enforce `JWT_SECRET` & env validation, add rate limiting to `/api/chat/stream`).
-- **Phase 2:** RAG & Ingestion Accuracy Fixes (fix PDF page metadata, unify embedding dimensions, fix RRF sorting, preserve short technical terms in keyword search, harden reprocessing/versioning, add claim-level citation validation).
-- **Phase 3:** Student Portal & Official Document Viewer (build structured college information pages, authenticated PDF/document viewer, circulars & exam notice feeds, transport/hostel/contacts directories).
-- **Phase 4:** Admin Publishing Workflow, Automated Testing & CI/CD (approval/publish states, Jest/Supertest & Playwright test suites, GitHub Actions CI).
+- **Phase 0 (Complete):** Repository recovery, full-stack & AI/RAG audit, risk verification, and baseline documentation.
+- **Phase 1 (Complete):** Security & Environment Hardening (locked down public registration role escalation, protected `/uploads`, enforced `JWT_SECRET` & env validation, added rate limiting to `/api/chat/stream`).
+- **Phase 2 & 2.1 (Complete):** RAG & Ingestion Accuracy Fixes (per-page PDF metadata, unified 768-dim Gemini embeddings, true RRF sorting, short-term keyword preservation, staged/atomic chunk swap, worker lock recovery, claim-level citation validation, Atlas Vector Search live index).
+- **Phase 3 & 3.5 (Complete):** Student Information Portal across 9 sections, private Supabase Storage (`campusiq-documents`), explicit document publishing lifecycle (`IN_REVIEW` -> `PUBLISHED`), student document privacy (`403` on original files), and citation-free student AI presentation.
+- **Phase 4 (Complete):** Admin Content Management System, Review Queue, Governance `AuditLog`, non-destructive `pendingRevision` workflow, and admin-only user/role provisioning.
+- **Phase 4.5 (Complete):** Deterministic extraction of 21 verified `DRAFT` `PortalEntry` records from the 4 real `campusIQ` admissions/courses/transport documents, duplicate & quality detection, verification state enforcement (`EXTRACTED`/`VERIFIED`/`INCOMPLETE`/`REJECTED`), cross-source RAG deduplication, global student `/api/portal/search`, and admin completeness readiness dashboard.
+- **Phase 5 (Next — Awaiting Approval):** Playwright E2E test suite, GitHub Actions CI, per-user rate limiter keying, and timeout tuning.

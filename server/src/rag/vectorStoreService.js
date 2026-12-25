@@ -34,6 +34,23 @@ class VectorStoreService {
     return atlasFilter;
   }
 
+  buildDepartmentScope(filter = {}) {
+    if (!filter.department || filter.department === 'All') {
+      return null;
+    }
+    const allowedDepts = Array.from(new Set([filter.department, 'General', 'All']));
+    const globalKBIds = Array.isArray(filter.globalKnowledgeBaseIds) ? filter.globalKnowledgeBaseIds : [];
+    if (globalKBIds.length > 0) {
+      return {
+        $or: [
+          { department: { $in: allowedDepts } },
+          { knowledgeBase: { $in: globalKBIds } },
+        ],
+      };
+    }
+    return { department: { $in: allowedDepts } };
+  }
+
   buildBaseFilter(filter = {}) {
     const queryFilter = {
       status: 'ACTIVE',
@@ -42,8 +59,9 @@ class VectorStoreService {
     if (filter.knowledgeBaseIds && filter.knowledgeBaseIds.length > 0) {
       queryFilter.knowledgeBase = { $in: filter.knowledgeBaseIds };
     }
-    if (filter.department && filter.department !== 'All') {
-      queryFilter.department = filter.department;
+    const deptScope = this.buildDepartmentScope(filter);
+    if (deptScope) {
+      Object.assign(queryFilter, deptScope);
     }
     return queryFilter;
   }
@@ -98,8 +116,9 @@ class VectorStoreService {
     // 1. Try MongoDB Atlas $vectorSearch aggregation
     try {
       const postMatch = { isSemanticEmbedding: { $ne: false } };
-      if (filter.department && filter.department !== 'All') {
-        postMatch.department = filter.department;
+      const deptScope = this.buildDepartmentScope(filter);
+      if (deptScope) {
+        Object.assign(postMatch, deptScope);
       }
 
       const pipeline = [

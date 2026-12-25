@@ -65,6 +65,15 @@ This roadmap sequences the evolution of CampusIQ from its Phase 0 recovered stat
 
 ---
 
+## Phase 4.5 — Verified College Information Population & Content Enrichment *(Complete & Verified)*
+**Goal:** Populate structured `DRAFT` college portal entries strictly from real uploaded `campusIQ` documents without fabrication, enforce admin verification before publication, and add student global search + cross-source RAG deduplication.
+1. **Deterministic Extraction & Quality Governance:** Added `contentExtractionService.js` and `contentQualityService.js` with section-level completeness checks, duplicate detection (`409 DUPLICATE_ENTRY` + idempotent re-extraction), and `PortalEntry` verification workflow (`EXTRACTED`, `VERIFIED`, `INCOMPLETE`, `REJECTED`).
+2. **Safe Atlas Population:** Extracted **21 verified `DRAFT` `PortalEntry` records** from the 4 real `campusIQ` `READY` documents (`1` overview `[INCOMPLETE]`, `1` contact, `2` circulars, `2` departments, `1` hostel `[INCOMPLETE]`, `14` transport fleet/bus routes) with zero fabricated data and zero auto-published items.
+3. **Student Search & RAG Sync:** Added `GET /api/portal/search` (`portalService.searchPublishedPortal`), dashboard global search bar, cross-source chunk vs curated `PortalEntry` deduplication in `rerankerService.js`, and `portalSearchService.invalidateCache()` across all document & entry publish/archive/unpublish/restore mutations.
+4. **Admin Completeness & Comparison UI:** Added `GET /api/admin/completeness`, 9-section coverage cards on `/admin`, **Extract Draft Portal Entries** button on `/admin/documents/[id]`, and side-by-side source passage comparison + verification controls in `/admin/portal`.
+
+---
+
 ## Phase 5 — Testing Expansion, Performance Tuning & Production Hardening *(Next — Awaiting Approval)*
 **Goal:** Comprehensive E2E coverage, per-user rate limiting, and deployment optimization.
 1. **Automated E2E & CI/CD:** Add Playwright browser E2E suite and `.github/workflows/ci.yml`.

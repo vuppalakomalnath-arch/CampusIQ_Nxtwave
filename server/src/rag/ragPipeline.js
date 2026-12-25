@@ -3,6 +3,7 @@ const contextBuilder = require('./contextBuilder');
 const citationValidator = require('./citationValidator');
 const answerGenerator = require('../ai/answerGenerator');
 const QueryAnalytics = require('../models/QueryAnalytics');
+const { canAccessAllOriginalSources } = require('../utils/sourceAccess');
 
 class RAGPipeline {
   sanitizeProviderError(errMsg) {
@@ -17,7 +18,7 @@ class RAGPipeline {
 
   async executePipeline({ query, user, conversationHistory = [], options = {}, onChunk = null }) {
     const totalStartTime = Date.now();
-    const isStudent = user?.role === 'student';
+    const hideOriginalSources = !canAccessAllOriginalSources(user);
 
     // 1. Retrieve relevant context with role-based knowledge-base scoping
     const retrievalResult = await retrievalService.retrieveContext(query, user, options);
@@ -36,7 +37,7 @@ class RAGPipeline {
       userPrompt,
       sourceReferences,
       isSufficient: retrievalResult.isSufficient,
-      stripCitationsForClient: isStudent,
+      stripCitationsForClient: hideOriginalSources,
       onChunk,
       options,
     });
@@ -65,11 +66,17 @@ class RAGPipeline {
         finalContent = citationValidation.sanitizedContent;
         finalSources = citationValidation.citedSourceReferences;
 
-        // Downgrade confidence/status when the grounded model explicitly states information is missing
-        const isExplicitRefusal =
-          /\b(?:available college documents do not provide enough information|do not contain (?:any )?information about|couldn't find reliable information|not specified in the available college documents)\b/i.test(
-            finalContent
+        // Downgrade confidence/status ONLY when the response itself is primarily a refusal (not a rich grounded answer with a minor missing-detail caveat)
+        const trimmedAnswer = finalContent.trim();
+        const startsWithRefusal =
+          /^(?:based on (?:the )?(?:available|provided) college documents,\s*)?(?:the available college documents do not (?:provide enough information|contain (?:any )?information)|i couldn't find reliable information|this information is not specified)/i.test(
+            trimmedAnswer
           );
+        const containsRefusalPhrase =
+          /\b(?:available college documents do not provide enough information|do not contain (?:any )?information about|couldn't find reliable information|not specified in the available college documents)\b/i.test(
+            trimmedAnswer
+          );
+        const isExplicitRefusal = startsWithRefusal || (containsRefusalPhrase && trimmedAnswer.length < 280);
         if (isExplicitRefusal) {
           finalAnswerStatus = 'UNAVAILABLE';
         }
@@ -86,7 +93,7 @@ class RAGPipeline {
       query,
       retrievalResult.chunks,
       finalAnswerStatus === 'GROUNDED',
-      isStudent
+      hideOriginalSources
     );
 
     const safeProviderError = this.sanitizeProviderError(generationResult.providerError);
@@ -117,10 +124,10 @@ class RAGPipeline {
       answerStatus: finalAnswerStatus,
     });
 
-    const studentSafeAnswer = isStudent
+    const studentSafeAnswer = hideOriginalSources
       ? citationValidator.stripInlineCitations(finalContent)
       : finalContent;
-    const studentSafeSources = isStudent ? [] : finalSources;
+    const studentSafeSources = hideOriginalSources ? [] : finalSources;
 
     return {
       answer: studentSafeAnswer,

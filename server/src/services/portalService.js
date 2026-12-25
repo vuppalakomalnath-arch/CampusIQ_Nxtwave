@@ -2,6 +2,7 @@ const PortalEntry = require('../models/PortalEntry');
 const { PORTAL_SECTIONS } = PortalEntry;
 const Document = require('../models/Document');
 const KnowledgeBase = require('../models/KnowledgeBase');
+const { canAccessAllOriginalSources } = require('../utils/sourceAccess');
 
 const SECTION_KEYWORDS = {
   overview: ['overview', 'general', 'college', 'about', 'campus', 'admissions', 'policy'],
@@ -72,11 +73,14 @@ class PortalService {
   }
 
   async getPublishedEntries(user, { section, category, search, page = 1, limit = 20 } = {}) {
-    const filter = { status: 'PUBLISHED' };
+    const filter = {
+      status: 'PUBLISHED',
+      verificationStatus: { $nin: ['REJECTED', 'INCOMPLETE'] },
+    };
     if (user.role !== 'admin') {
       filter.allowedRoles = user.role;
     }
-    if (section) {
+    if (section && section !== 'All') {
       filter.section = section;
     }
     if (category && category !== 'All') {
@@ -84,7 +88,7 @@ class PortalService {
     }
     if (search && search.trim()) {
       const rx = new RegExp(escapeRegex(search.trim()), 'i');
-      filter.$or = [{ title: rx }, { summary: rx }, { content: rx }, { department: rx }];
+      filter.$or = [{ title: rx }, { summary: rx }, { content: rx }, { department: rx }, { category: rx }];
     }
 
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 50);
@@ -103,8 +107,8 @@ class PortalService {
       PortalEntry.countDocuments(filter),
     ]);
 
-    // Never expose internal or original document links to students on portal entries
-    const includeStaffRefs = user.role !== 'student';
+    // Never expose internal or original document links to students or non-Admissions departments
+    const includeStaffRefs = canAccessAllOriginalSources(user);
     const sanitizedItems = items.map((item) => {
       const linkedDoc = item.document;
       const linkedKb = item.knowledgeBase;
@@ -148,9 +152,80 @@ class PortalService {
     };
   }
 
+  async searchPublishedPortal(user, { q = '', section = 'All', department = 'All', page = 1, limit = 20 } = {}) {
+    const filter = {
+      status: 'PUBLISHED',
+      verificationStatus: { $nin: ['REJECTED', 'INCOMPLETE'] },
+    };
+    if (user.role !== 'admin') {
+      filter.allowedRoles = user.role;
+    }
+    if (section && section !== 'All') {
+      filter.section = section;
+    }
+    if (department && department !== 'All') {
+      filter.department = department;
+    }
+
+    const rawItems = await PortalEntry.find(filter)
+      .select('section category title summary content department priority metadata publishedAt updatedAt')
+      .sort({ priority: -1, publishedAt: -1, updatedAt: -1 })
+      .limit(150)
+      .lean();
+
+    const queryTrimmed = String(q || '').trim().toLowerCase();
+    const tokens = queryTrimmed ? queryTrimmed.split(/\s+/).filter(Boolean) : [];
+
+    const matched = rawItems.filter((item) => {
+      if (tokens.length === 0) return true;
+      const metaValues = Object.values(item.metadata || {})
+        .map((v) => (Array.isArray(v) ? v.join(' ') : String(v || '')))
+        .join(' ');
+      const haystack = `${item.title || ''} ${item.summary || ''} ${item.content || ''} ${item.category || ''} ${item.department || ''} ${item.section || ''} ${metaValues}`.toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
+    });
+
+    // Deduplicate entries cleanly across identical section+title
+    const seen = new Set();
+    const deduped = [];
+    for (const item of matched) {
+      const key = `${item.section}:${String(item.title || '').toLowerCase().trim()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push({
+        _id: item._id,
+        section: item.section,
+        category: item.category,
+        title: item.title,
+        summary: item.summary,
+        content: item.content,
+        department: item.department,
+        priority: item.priority,
+        metadata: item.metadata || {},
+        publishedAt: item.publishedAt,
+        updatedAt: item.updatedAt,
+      });
+    }
+
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 50);
+    const safePage = Math.max(parseInt(page, 10) || 1, 1);
+    const startIdx = (safePage - 1) * safeLimit;
+    const paged = deduped.slice(startIdx, startIdx + safeLimit);
+
+    return {
+      items: paged,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total: deduped.length,
+        totalPages: Math.max(Math.ceil(deduped.length / safeLimit), 1),
+      },
+    };
+  }
+
   async getAuthorizedDocuments(user, { section, department, search, page = 1, limit = 20 } = {}) {
-    if (user.role === 'student') {
-      const err = new Error('Original source documents are restricted to authorized administrators and faculty');
+    if (!canAccessAllOriginalSources(user)) {
+      const err = new Error('Original source documents are restricted to administrators and the Admissions department');
       err.statusCode = 403;
       throw err;
     }
@@ -217,8 +292,8 @@ class PortalService {
   }
 
   async getAuthorizedDocumentDetail(documentId, user) {
-    if (user.role === 'student') {
-      const err = new Error('Original source documents are restricted to authorized administrators and faculty');
+    if (!canAccessAllOriginalSources(user)) {
+      const err = new Error('Original source documents are restricted to administrators and the Admissions department');
       err.statusCode = 403;
       throw err;
     }
@@ -257,7 +332,7 @@ class PortalService {
   }
 
   async getSectionData(user, section, query = {}) {
-    if (user.role === 'student') {
+    if (!canAccessAllOriginalSources(user)) {
       const entriesResult = await this.getPublishedEntries(user, {
         section,
         category: query.category,
@@ -303,7 +378,7 @@ class PortalService {
   }
 
   async getDashboardSummary(user) {
-    if (user.role === 'student') {
+    if (!canAccessAllOriginalSources(user)) {
       const [knowledgeBases, recentCirculars, recentAnnouncements, examNotifications] = await Promise.all([
         this.getAuthorizedKnowledgeBases(user),
         this.getPublishedEntries(user, { section: 'circulars', limit: 5 }),

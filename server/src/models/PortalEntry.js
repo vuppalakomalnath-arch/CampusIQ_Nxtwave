@@ -48,6 +48,38 @@ const portalEntrySchema = new mongoose.Schema(
       enum: ['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'ARCHIVED'],
       default: 'DRAFT',
     },
+    verificationStatus: {
+      type: String,
+      enum: ['EXTRACTED', 'VERIFIED', 'INCOMPLETE', 'REJECTED'],
+      default: 'EXTRACTED',
+    },
+    verificationNotes: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    extractionWarnings: {
+      type: [String],
+      default: [],
+    },
+    sourceDocument: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Document',
+      default: null,
+    },
+    sourceExcerpt: {
+      type: String,
+      default: '',
+    },
+    verifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    verifiedAt: {
+      type: Date,
+      default: null,
+    },
     revision: {
       type: Number,
       default: 1,

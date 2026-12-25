@@ -27,7 +27,16 @@ const docIdValidation = [
   param('id').isMongoId().withMessage('Invalid document ID'),
 ];
 
+const searchValidation = [
+  query('q').optional().isString().isLength({ max: 150 }).withMessage('Search query too long'),
+  query('section').optional().isIn(['All', ...PORTAL_SECTIONS]).withMessage('Invalid portal section'),
+  query('department').optional().isString().isLength({ max: 100 }),
+  query('page').optional().isInt({ min: 1, max: 1000 }),
+  query('limit').optional().isInt({ min: 1, max: 50 }),
+];
+
 router.get('/dashboard', portalController.getDashboardSummary);
+router.get('/search', searchValidation, portalController.searchPortal);
 router.get('/documents', authorize('admin', 'faculty'), listDocsValidation, portalController.listPortalDocuments);
 router.get('/documents/:id', authorize('admin', 'faculty'), docIdValidation, portalController.getPortalDocument);
 router.get('/sections/:section', sectionValidation, portalController.getSection);
